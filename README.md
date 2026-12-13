@@ -1,46 +1,36 @@
 # tv-flow
 
-家庭智能电视（Android TV）流媒体源自愈、多源测活与自动分发管道。
+家庭智能电视（Android TV / 创维 / FongMi / OK影视）点播与直播源自愈、全链路测活、熔断防污染与三端自动分发管道。
 
-## 解决的痛点
+## 核心稳定性机制
 
-1. **源时效性与死链雪崩**：网上随便复制的 M3U 或影视仓接口平均几周到数月即失效，人工维护成本极高；
-2. **长辈交互灾难**：动辄几百个包含购物台、失效台、高延迟节点的杂乱列表，长辈极易点错或卡顿；
-3. **国内外网络隔离**：GitHub Actions 负责海外云端并发抓取与深度测活，清洗后自动镜像至国内 Gitee 仓库，国内电视直连秒开。
+- **防写坏熔断器 + 原子发布**：直播频道数或点播站点数低于阈值（`config/config.yaml` `safety.*`）时自动熔断，保留上一版健康输出不被空表覆盖；`output/` 与 Caddy 同步全程采用 `tmp + fsync + os.replace` 原子替换；
+- **纯 Java JAR 校验 + DEX 类表交叉检查**：拒绝损坏 ZIP 及含原生 `.so` 锁的 JAR，保证创维电视与电脑端全平台兼容，并自动剔除 JAR 中不存在的爬虫类；
+- **动态 `okhttp` 公网镜像自愈**：每次运行以电视真实 `okhttp/3.15` UA 并发测速候选 GitHub 镜像，自动切换最快可用镜像写入公网 `box.json`；
+- **全链路真实测活**：直播穿透校验 `.m3u8` + `.ts` 媒体分片；点播爬虫执行 COS/OSS 内层 `domain` 二跳穿透测活，CMS 执行多关键词真实搜剧 + `.ts` 分片下载并按延迟排序，同时注入切片级去广告 `rules` 与 `ads`；
+- **可观测与自动告警**：输出 `health.json`，提供 `tv-flow status` 与 `tv-flow verify --strict`；Dagu 每日 04:00 执行「自愈 → `verify` 门禁 → 443 SSH 防卡死双推」，并向滴答巡检雷达静默报心跳（异常时提权唤醒）。
 
-## 核心特性
+## 三端订阅地址
 
-- **多源异构抓取**：聚合 `CCSH/IPTV`、`best-fan/iptv-sources`、`zbds`、`fanmingming/live` 等权威公网源，代理异常时自动降级镜像；
-- **两段式 HLS 深度探针**：`aiohttp` 并发检测 `.m3u8` 与首个媒体分片 `.ts` 真实可下载性，剔除“200 空壳”死链，按延时升序重排；
-- **点播引擎极致优化与去广告**：
-  - 每日自动同步 `qist/tvbox` 纯 Java `spider.jar`（零原生 `.so` 锁，全平台兼容，缓存至 Caddy `/tv/spider.jar` 并动态校验 MD5）与精选免登录高清直连爬虫站，叠加真实搜剧与分片测活的 CMS 兜底；
-  - 注入 `m3u8` 切片去广告 `rules` 与 `ads` 域名拦截，自动切除采集流插播广告；
-  - 支持 `--vod-only` 快速刷新点播；
-- **三端同源分发（LAN / IPv6 / 公网）**：
-  - `box-lan.json`（Caddy `http://192.168.0.116:20180/tv/box.json`）：家里局域网毫秒级秒开；
-  - `box-ipv6.json`（Caddy `http://fn.zongqir.com:20180/tv/box-ipv6.json`）：外网 IPv6 直连 NAS；
-  - `box.json`（GitHub + `gh-proxy.org`）：兼容 TVBox `okhttp` UA 的 IPv4/IPv6 全网通用版；
-- **长辈/极客分级交付**：
-  - `mom-live.m3u`：严格锁定央视与核心卫视 25 频道白名单，每个频道只留 1 条响应最快的优质流；
-  - `pro-live.m3u`：全量高刷、超清备用流；
-- **本地 Dagu 单点调度**：每天北京时间凌晨 04:00 定时执行，自动测活、同步本地 Caddy (`http://192.168.0.116:20180/tv/box.json`) 并推送至 GitHub 与 Gitee。
+- **家里局域网（1ms 秒开）**：`http://192.168.0.116:20180/tv/box.json`
+- **外网 IPv6 直连 NAS**：`http://fn.zongqir.com:20180/tv/box-ipv6.json`
+- **公网通用（IPv4/IPv6 全通）**：`https://gh-proxy.org/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/box.json`
 
-## 本地使用
+## 常用命令
 
 ```bash
-# 1. 运行自愈管道
-tv-flow run
-
-# 2. 调整并发度执行
+# 全量刷新（直播 + 点播 + 缓存同步）
 tv-flow run --concurrency 50
+
+# 仅刷新点播与三端配置（复用 TTL 缓存，约 10 秒完成）
+tv-flow run --vod-only
+
+# 查看健康摘要与三端地址
+tv-flow status
+
+# 端到端独立验收（CI / Dagu 门禁）
+tv-flow verify --strict
+
+# 运行单元测试
+.venv/bin/python -m unittest discover -s tests -v
 ```
-
-## 云端自动化部署
-
-在 GitHub 仓库中配置以下 Repository Secrets：
-- `GITEE_USER`: 你的 Gitee 用户名
-- `GITEE_TOKEN`: Gitee 私人令牌 (Private Token，需具备 projects 权限)
-- `GITEE_REPO`: Gitee 目标仓库名 (如 `tv-flow`)
-
-电视端（My-TV-0 / FongMi）直接订阅 Gitee Raw 链接：
-`https://gitee.com/<GITEE_USER>/<GITEE_REPO>/raw/main/output/mom-live.m3u`

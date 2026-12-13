@@ -7,7 +7,7 @@ labels:
 - auto-heal
 steps:
 - name: probe_and_generate
-  description: "每日凌晨 04:00 自动抓取权威上游、高并发测活洗流，生成长辈定制版与全量高可用 M3U"
+  description: "每日凌晨 04:00 自动测速公网镜像、同步纯 Java 点播底座、全链路测活直播与点播，并上报滴答巡检雷达"
   run: |
     export HOME=/home/zongqir
     export PATH=/home/zongqir/.local/bin:$PATH
@@ -15,27 +15,40 @@ steps:
     export https_proxy=http://127.0.0.1:7890
     export all_proxy=socks5://127.0.0.1:7891
     export no_proxy="localhost,127.0.0.1,::1"
-    cd /home/zongqir/code/tool/tv-flow
-    /home/zongqir/.local/bin/tv-flow run --concurrency 50
+    cd /vol1/1000/code/tool/tv-flow
+    timeout 240 /home/zongqir/.local/bin/tv-flow run --concurrency 50 --notify-dida
   retry_policy:
     limit: 2
     interval_sec: 120
 
-- name: push_to_git_remotes
-  description: "将最新自愈后的 M3U 播放列表原子提交并推送到 GitHub 与 Gitee"
+- name: verify_outputs
+  description: "独立验收本地产物、spider.jar 结构/MD5、Caddy LAN 与公网镜像可用性，失败即阻断推送"
   depends:
   - probe_and_generate
   run: |
     export HOME=/home/zongqir
     export PATH=/home/zongqir/.local/bin:$PATH
-    cd /home/zongqir/code/tool/tv-flow
+    cd /vol1/1000/code/tool/tv-flow
+    timeout 60 /home/zongqir/.local/bin/tv-flow verify
+  retry_policy:
+    limit: 1
+    interval_sec: 15
+
+- name: push_to_git_remotes
+  description: "将通过验收的自愈配置原子提交并经 443 SSH 防卡死通道推送至 GitHub 与 Gitee"
+  depends:
+  - verify_outputs
+  run: |
+    export HOME=/home/zongqir
+    export PATH=/home/zongqir/.local/bin:$PATH
+    cd /vol1/1000/code/tool/tv-flow
     git add output/
     if ! git diff --cached --quiet; then
         git commit -m "chore(live): auto-heal TV streams $(date +'%Y-%m-%d %H:%M')"
     fi
-    if git remote | grep -q github; then
-        git push github main || echo "[Warn] GitHub push failed"
-    fi
     if git remote | grep -q gitee; then
-        git push gitee main || echo "[Warn] Gitee push failed"
+        timeout 60 env GIT_SSH_COMMAND='ssh -o ControlPath=none -o ControlMaster=no -o ConnectTimeout=10' git push gitee main || echo "[Warn] Gitee push failed"
+    fi
+    if git remote | grep -q github; then
+        timeout 60 env GIT_SSH_COMMAND='ssh -o ControlPath=none -o ControlMaster=no -o ConnectTimeout=10 -o HostName=ssh.github.com -o HostKeyAlias=github.com -p 443' git push github main || echo "[Warn] GitHub push failed"
     fi

@@ -52,11 +52,27 @@ probe:
   mom_max_streams_per_channel: 1   # 长辈版：每个频道只保留响应最快的那 1 条优质流
   pro_max_streams_per_channel: 2   # 资深版：每个频道保留最多 2 条高可用备用流
 
+# 熔断保护、静态缓存 TTL 与结构安全门禁（防止网络波动时写坏上一版健康输出）
+safety:
+  min_mom_channels: 15             # 低于此值触发直播熔断，保留上一版健康 M3U
+  min_vod_sites: 3                 # 低于此值触发点播熔断，保留上一版健康 box*.json
+  min_alive_cms: 1                 # 至少 1 个直连 CMS 端到端搜播通过
+  forbid_native_guard: true        # 禁止打包原生 .so 防盗锁的 JAR，保证纯 Java 全端兼容
+  spider_ttl_hours: 12.0           # spider.jar 12 小时内复用本地校验通过缓存
+  epg_ttl_hours: 12.0              # e.xml 12 小时内复用本地校验通过缓存
+  max_health_age_hours: 36.0       # verify 校验健康报告最大允许陈旧时长
+
 vod:
   lan_base_url: "http://192.168.0.116:20180/tv"
   ipv6_base_url: "http://fn.zongqir.com:20180/tv"
   github_repo: "zongqir-apps/tv-flow"
   gitee_repo: "hualr/tv-flow"
+  # 每次运行用 okhttp/3.15 UA 并发测速，自动选最快可用镜像写入公网 box.json
+  wan_mirrors:
+    - "https://gh-proxy.org/"
+    - "https://ghproxy.net/"
+    - "https://gh-proxy.com/"
+    - "https://ghfast.top/"
   upstream_box_url: "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json"
   upstream_rules_url: "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json"
   spider_url: "https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar"
@@ -64,6 +80,9 @@ vod:
   spider_fallback_md5: "8ff7932639139ed592c55aacec6b5bc0"
   epg_url: "https://raw.githubusercontent.com/fanmingming/live/main/e.xml"
   wallpaper_url: ""
+  probe_keywords:
+    - "庆余年"
+    - "我是刑警"
   # 仅保留无原生 .so 锁、免网盘登录、高清直连国内剧/动漫纯 Java 爬虫
   curated_spider_apis:
     - "csp_AppDrama"

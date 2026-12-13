@@ -18,17 +18,39 @@ export PYTHONPATH="${PROJECT_DIR}/src:${PYTHONPATH:-}"
 # @option -c --config <PATH> 配置文件路径 (默认: config/config.yaml)
 # @option --concurrency <INT> 并发探测协程数 (默认: 50)
 # @flag --vod-only 仅刷新点播引擎、去广告规则与多端配置（跳过千路直播测活）
+# @flag --force-refresh 忽略本地 TTL 强制重新下载 spider.jar 与 e.xml
+# @flag --notify-dida 将健康状态同步至滴答清单巡检雷达（健康静默，异常唤醒）
 run() {
     local config="${argc_config:-${PROJECT_DIR}/config/config.yaml}"
     local concurrency="${argc_concurrency:-}"
     local args=("-c" "$config")
-    if [[ -n "$concurrency" ]]; then
-        args+=("--concurrency" "$concurrency")
-    fi
-    if [[ "${argc_vod_only:-0}" == "1" ]]; then
-        args+=("--vod-only")
-    fi
+    [[ -n "$concurrency" ]] && args+=("--concurrency" "$concurrency")
+    [[ "${argc_vod_only:-0}" == "1" ]] && args+=("--vod-only")
+    [[ "${argc_force_refresh:-0}" == "1" ]] && args+=("--force-refresh")
+    [[ "${argc_notify_dida:-0}" == "1" ]] && args+=("--notify-dida")
     exec "${VENV_PYTHON}" "${PROJECT_DIR}/src/tv_flow/cli.py" run "${args[@]}"
+}
+
+# @cmd 查看最近一次运行健康摘要、缓存状态与三端订阅地址
+# @option -c --config <PATH> 配置文件路径 (默认: config/config.yaml)
+# @flag --json 以 JSON 格式输出
+status() {
+    local config="${argc_config:-${PROJECT_DIR}/config/config.yaml}"
+    local args=("-c" "$config")
+    [[ "${argc_json:-0}" == "1" ]] && args+=("--json")
+    exec "${VENV_PYTHON}" "${PROJECT_DIR}/src/tv_flow/cli.py" status "${args[@]}"
+}
+
+# @cmd 端到端独立验收配置契约、JAR 完整性、Caddy 服务与公网镜像
+# @option -c --config <PATH> 配置文件路径 (默认: config/config.yaml)
+# @flag --strict 严格模式（任何告警均返回非零退出码）
+# @flag --json 以 JSON 格式输出
+verify() {
+    local config="${argc_config:-${PROJECT_DIR}/config/config.yaml}"
+    local args=("-c" "$config")
+    [[ "${argc_strict:-0}" == "1" ]] && args+=("--strict")
+    [[ "${argc_json:-0}" == "1" ]] && args+=("--json")
+    exec "${VENV_PYTHON}" "${PROJECT_DIR}/src/tv_flow/cli.py" verify "${args[@]}"
 }
 
 eval "$(argc --argc-eval "$0" "$@")"
