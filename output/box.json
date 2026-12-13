@@ -1,6 +1,5 @@
 {
-  "spider": "https://ghproxy.net/https://raw.githubusercontent.com/gaotianliuyun/gao/master/jar/pg.jar;md5;dffec63fb83a2b31b8606bd4bf6bead9",
-  "wallpaper": "https://bing.img.run/rand_uhd.php",
+  "spider": "https://gh-proxy.com/https://raw.githubusercontent.com/gaotianliuyun/gao/master/jar/pg.jar;md5;dffec63fb83a2b31b8606bd4bf6bead9",
   "sites": [
     {
       "key": "douban",
@@ -13,27 +12,36 @@
     },
     {
       "key": "feifan",
-      "name": "非凡影视 (免解密直连)",
+      "name": "非凡影视 (直连)",
       "type": 0,
-      "api": "http://cj.ffzyapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.ffzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "liangzi",
-      "name": "量子影视 (免解密直连)",
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
       "type": 0,
-      "api": "https://cj.lziapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "bfzy",
-      "name": "暴风影视 (免解密直连)",
+      "key": "wujin",
+      "name": "无尽影视 (直连)",
       "type": 0,
-      "api": "https://bfzyapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.wujinapi.me/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "360zy",
+      "name": "360影视 (直连)",
+      "type": 0,
+      "api": "https://360zy.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -41,20 +49,20 @@
   ],
   "lives": [
     {
-      "name": "长辈精选 (自愈IPv6 央卫高清)",
+      "name": "长辈精选 (央卫高清)",
       "type": 0,
-      "url": "https://ghproxy.net/https://raw.githubusercontent.com/zongqir/tv-flow/main/output/mom-live.m3u",
+      "url": "https://gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/mom-live.m3u",
       "playerType": 1,
-      "epg": "https://live.fanmingming.com/e.xml",
-      "logo": "https://live.fanmingming.com/tv/{name}.png"
+      "epg": "https://gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     },
     {
-      "name": "资深全量 (千路高可用电视)",
+      "name": "资深全量 (多路备用)",
       "type": 0,
-      "url": "https://ghproxy.net/https://raw.githubusercontent.com/zongqir/tv-flow/main/output/pro-live.m3u",
+      "url": "https://gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/pro-live.m3u",
       "playerType": 1,
-      "epg": "https://live.fanmingming.com/e.xml",
-      "logo": "https://live.fanmingming.com/tv/{name}.png"
+      "epg": "https://gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     }
   ]
 }

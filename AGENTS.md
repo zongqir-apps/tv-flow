@@ -24,12 +24,15 @@
    - **资深全量版 (`output/pro-live.m3u`)**：
      - 包含全量 4K、超清体育、地方台；
      - 每个频道保留 2 条高可用备用流。
-2. **多上游冗余与死链淘汰**：
-   - 依赖至少 3 个权威上游源互为备份（`fanmingming`、`Ftindy`、`YanG`），杜绝单一项目维护者停更带来的单点故障。
-   - 3.5 秒无响应或 HTTP 状态非 200 的流一律丢弃。
-3. **云端 CI/CD 自动化闭环**：
-   - 由 `.github/workflows/update.yml` 每天凌晨 04:00 自动触发；
-   - 测活重构后自动提交并推送至 Gitee，国内电视直连零代理。
+2. **多上游冗余与两段式深度探针**：
+   - 聚合 `CCSH/IPTV`、`best-fan/iptv-sources`、`zbds`、`fanmingming/live` 多上游，GitHub 代理异常时自动降级 `gh-proxy.com` / `ghproxy.net` 镜像；
+   - 两段式 HLS 深度探针：校验 `.m3u8` 后继续穿透验证首个 `.ts` 媒体分片返回 200/206 且非空视频字节；对裸 IPv4 中转施加轻微惩罚，优先保留国内 IPv6 与 CDN 域名流。
+3. **点播直连探活与本地静态缓存**：
+   - 无代理直连实测点播 CMS XML 接口（非凡、光速、无尽、360），过滤屏蔽站或验证页；
+   - 自动下载并校验 `pg.jar`（动态计算 MD5）与 `e.xml` 缓存至本地 Caddy (`/vol1/1000/docker/caddy/site/tv/`)，消除电视端超时与死链。
+4. **单点调度与双端推送**：
+   - 由本地 Dagu (`tv_flow_daily_probe`) 每日凌晨 04:00 唯一调度触发（GitHub Actions 仅保留 `workflow_dispatch` 手动入口）；
+   - 测活重构后原子提交并推送至 GitHub 与 Gitee。
 
 ---
 

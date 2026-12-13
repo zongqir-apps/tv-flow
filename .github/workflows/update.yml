@@ -1,9 +1,7 @@
 name: Auto Heal & Sync IPTV Sources
 
 on:
-  schedule:
-    # 每天北京时间 04:00 (UTC 20:00) 自动巡检运行
-    - cron: '0 20 * * *'
+  # 定时巡检统一由家庭 NAS Dagu (tv_flow_daily_probe) 单点执行并推送，避免与云端双端提交冲突
   workflow_dispatch: # 支持手动点击一键立即执行
 
 permissions:

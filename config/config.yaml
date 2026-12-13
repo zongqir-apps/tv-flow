@@ -1,14 +1,20 @@
 # tv-flow 核心配置
 
 upstreams:
-  - name: "guovin-all"
-    url: "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"
+  - name: "ccsh-live"
+    url: "https://raw.githubusercontent.com/CCSH/IPTV/main/live.m3u"
+    enabled: true
+  - name: "best-fan-cctv"
+    url: "https://raw.githubusercontent.com/best-fan/iptv-sources/main/cn_cctv.m3u8"
     enabled: true
   - name: "zbds-iptv4"
     url: "https://live.zbds.top/tv/iptv4.m3u"
     enabled: true
   - name: "fanmingming-ipv6"
     url: "https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u"
+    enabled: true
+  - name: "fanmingming-itv"
+    url: "https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/itv.m3u"
     enabled: true
 
 # 长辈专属频道严格白名单（按顺序输出，杜绝杂乱与购物台）
@@ -45,6 +51,51 @@ probe:
   max_retries: 1
   mom_max_streams_per_channel: 1   # 长辈版：每个频道只保留响应最快的那 1 条优质流
   pro_max_streams_per_channel: 2   # 资深版：每个频道保留最多 2 条高可用备用流
+
+vod:
+  lan_base_url: "http://192.168.0.116:20180/tv"
+  github_repo: "zongqir-apps/tv-flow"
+  gitee_repo: "hualr/tv-flow"
+  spider_url: "https://raw.githubusercontent.com/gaotianliuyun/gao/master/jar/pg.jar"
+  spider_fallback_md5: "dffec63fb83a2b31b8606bd4bf6bead9"
+  epg_url: "https://raw.githubusercontent.com/fanmingming/live/main/e.xml"
+  wallpaper_url: ""
+  sites:
+    - key: "douban"
+      name: "豆瓣热播 (推荐)"
+      type: 3
+      api: "csp_Douban"
+      searchable: 0
+      quickSearch: 0
+      filterable: 0
+    - key: "feifan"
+      name: "非凡影视 (直连)"
+      type: 0
+      api: "https://api.ffzyapi.com/api.php/provide/vod/at/xml/"
+      searchable: 1
+      quickSearch: 1
+      filterable: 1
+    - key: "guangsu"
+      name: "光速影视 (直连)"
+      type: 0
+      api: "https://api.guangsuapi.com/api.php/provide/vod/at/xml/"
+      searchable: 1
+      quickSearch: 1
+      filterable: 1
+    - key: "wujin"
+      name: "无尽影视 (直连)"
+      type: 0
+      api: "https://api.wujinapi.me/api.php/provide/vod/at/xml/"
+      searchable: 1
+      quickSearch: 1
+      filterable: 1
+    - key: "360zy"
+      name: "360影视 (直连)"
+      type: 0
+      api: "https://360zy.com/api.php/provide/vod/at/xml/"
+      searchable: 1
+      quickSearch: 1
+      filterable: 1
 
 output:
   dir: "output"

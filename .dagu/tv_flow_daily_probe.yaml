@@ -1,6 +1,6 @@
 type: graph
 schedule: "0 4 * * *"
-tags:
+labels:
 - tv
 - iptv
 - live
