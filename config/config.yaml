@@ -57,31 +57,31 @@ vod:
   ipv6_base_url: "http://fn.zongqir.com:20180/tv"
   github_repo: "zongqir-apps/tv-flow"
   gitee_repo: "hualr/tv-flow"
-  upstream_box_url: "https://raw.githubusercontent.com/qist/tvbox/master/0826.json"
+  upstream_box_url: "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json"
   upstream_rules_url: "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json"
-  spider_url: "https://raw.githubusercontent.com/qist/tvbox/master/jar/fan.txt"
-  spider_filename: "fan.txt"
-  spider_fallback_md5: "260ed9feb9da3e76147be7ee9e017005"
+  spider_url: "https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar"
+  spider_filename: "spider.jar"
+  spider_fallback_md5: "8ff7932639139ed592c55aacec6b5bc0"
   epg_url: "https://raw.githubusercontent.com/fanmingming/live/main/e.xml"
   wallpaper_url: ""
-  # 仅保留免网盘登录、高清直连国内热播剧/影视/动漫爬虫（剔除看球、网盘扫码、推广导航与失效相对路径）
+  # 仅保留无原生 .so 锁、免网盘登录、高清直连国内剧/动漫纯 Java 爬虫
   curated_spider_apis:
-    - "csp_DouDouGuard"
-    - "csp_LiteAppleGuard"
-    - "csp_NewCzGuard"
-    - "csp_JpysGuard"
-    - "csp_NmyswvGuard"
-    - "csp_SbaibaiGuard"
-    - "csp_YCyzGuard"
-    - "csp_AppSKGuard"
-    - "csp_AppSxGuard"
-    - "csp_AppTTGuard"
-    - "csp_DdrkGuard"
-    - "csp_ZxzjGuard"
-    - "csp_AueteGuard"
-    - "csp_Dm84Guard"
-    - "csp_YsjGuard"
-  # 兜底直连 CMS XML 采集站（每次运行无代理直连测活，配合 rules 自动切掉片中广告）
+    - "csp_AppDrama"
+    - "csp_AppQi"
+    - "csp_AppGet"
+    - "csp_AppRJ"
+    - "csp_YunDuo"
+    - "csp_App3Q"
+    - "csp_App99"
+    - "csp_AppV7"
+    - "csp_AppYQK"
+    - "csp_Gulu"
+    - "csp_AnimeXifan"
+    - "csp_AnimeBashi"
+    - "csp_AnimeGiri"
+    - "csp_AnimeHuazi"
+    - "csp_AnimeGHG"
+  # 兜底直连 CMS XML 采集站（每次运行按真搜词+?ac=detail+.ts分片全链路测活）
   sites:
     - key: "feifan"
       name: "非凡影视 (直连)"
@@ -97,17 +97,17 @@ vod:
       searchable: 1
       quickSearch: 1
       filterable: 1
+    - key: "huya"
+      name: "虎牙影视 (直连)"
+      type: 0
+      api: "https://www.huyaapi.com/api.php/provide/vod/at/xml/"
+      searchable: 1
+      quickSearch: 1
+      filterable: 1
     - key: "wujin"
       name: "无尽影视 (直连)"
       type: 0
       api: "https://api.wujinapi.me/api.php/provide/vod/at/xml/"
-      searchable: 1
-      quickSearch: 1
-      filterable: 1
-    - key: "360zy"
-      name: "360影视 (直连)"
-      type: 0
-      api: "https://360zy.com/api.php/provide/vod/at/xml/"
       searchable: 1
       quickSearch: 1
       filterable: 1

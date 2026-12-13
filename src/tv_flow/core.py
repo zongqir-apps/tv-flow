@@ -8,13 +8,14 @@ import socket
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
+import xml.etree.ElementTree as ET
 
 import aiohttp
 import yaml
 
 GITHUB_RAW_PREFIX = "https://raw.githubusercontent.com/"
-GH_MIRROR_PREFIXES = ("https://gh-proxy.com/", "https://ghproxy.net/")
+GH_MIRROR_PREFIXES = ("https://gh-proxy.org/", "https://gh-proxy.com/", "https://ghproxy.net/")
 WAN_MIRROR_PREFIX = GH_MIRROR_PREFIXES[0]
 CADDY_TV_DIR = Path("/vol1/1000/docker/caddy/site/tv")
 DEFAULT_HEADERS = {
@@ -23,6 +24,7 @@ DEFAULT_HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     )
 }
+TVBOX_HEADERS = {"User-Agent": "okhttp/3.15"}
 
 
 def create_resolver():
@@ -252,22 +254,31 @@ class TvFlowEngine:
 
     @staticmethod
     def _extract_curated_spiders(box_data: Optional[dict], allowed_apis: List[str]) -> List[dict]:
-        """从上游 0826.json 提取免登录直连的高清影视爬虫站，过滤网盘/看球/广告/相对脚本。"""
+        """从上游 jsm.json 提取无原生锁、免登录直连的高清纯 Java 爬虫站，过滤相对路径与网盘杂项。"""
+        douban_entry = {
+            "key": "douban",
+            "name": "豆瓣热播 (推荐)",
+            "type": 3,
+            "api": "csp_Douban",
+            "searchable": 0,
+            "quickSearch": 0,
+            "filterable": 0,
+        }
+        curated: List[dict] = [douban_entry]
         if not box_data:
-            return []
+            return curated
         allowed_set = set(allowed_apis)
-        curated: List[dict] = []
         for site in box_data.get("sites", []):
             api = str(site.get("api", ""))
             if api not in allowed_set or api.startswith("./"):
                 continue
-            ext_str = json.dumps(site.get("ext", ""), ensure_ascii=False)
+            ext = site.get("ext", "")
+            if isinstance(ext, str) and ext.strip().startswith("./"):
+                continue
+            ext_str = json.dumps(ext, ensure_ascii=False)
             if "Cloud-drive" in ext_str:
                 continue
-            cleaned = dict(site)
-            if api == "csp_DouDouGuard":
-                cleaned["name"] = "豆瓣热播 (推荐)"
-            curated.append(cleaned)
+            curated.append(dict(site))
         return curated
 
     @staticmethod
@@ -283,36 +294,93 @@ class TvFlowEngine:
         flags = [str(f) for f in rules_data.get("flags", []) if f]
         return rules, ads, flags
 
+    @staticmethod
+    def _extract_spider_probe_url(site: dict) -> Optional[str]:
+        ext = site.get("ext")
+        if isinstance(ext, dict):
+            for k in ("site", "url", "host"):
+                val = ext.get(k)
+                if isinstance(val, str) and val.startswith("http"):
+                    return val
+        elif isinstance(ext, str) and ext.startswith("http"):
+            return ext
+        return None
+
+    async def _probe_cms_site(self, session: aiohttp.ClientSession, site: dict, timeout_sec: float) -> bool:
+        """以 TVBox 真实 okhttp UA 端到端校验 CMS 搜剧 (?ac=detail&wd=庆余年) + m3u8 + 分片下载。"""
+        api_url = site.get("api", "")
+        sep = "&" if "?" in api_url else "?"
+        search_url = f"{api_url}{sep}ac=detail&wd={quote('庆余年')}"
+        timeout = aiohttp.ClientTimeout(total=timeout_sec)
+        try:
+            async with session.get(search_url, headers=TVBOX_HEADERS, timeout=timeout) as resp:
+                if resp.status != 200:
+                    return False
+                xml_txt = await resp.text(errors="ignore")
+            root = ET.fromstring(xml_txt)
+            videos = root.findall(".//video")
+            if not videos:
+                return False
+            dds = [dd.text or "" for dd in videos[0].findall(".//dl/dd")]
+            m3u8 = next(
+                (m.group(1) for dd in dds for m in [re.search(r"(https?://[^\s#$]+\.m3u8[^\s#$]*)", dd)] if m),
+                None,
+            )
+            if not m3u8:
+                return False
+            async with session.get(m3u8, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as rm:
+                if rm.status != 200:
+                    return False
+                m3u_txt = (await rm.content.read(32768)).decode("utf-8", errors="ignore")
+            seg = _extract_first_media_url(m3u_txt, str(rm.url))
+            if not seg:
+                return False
+            if ".m3u8" in seg.lower().split("?")[0]:
+                async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as r2:
+                    if r2.status != 200:
+                        return False
+                    seg = _extract_first_media_url((await r2.content.read(32768)).decode("utf-8", errors="ignore"), str(r2.url))
+                    if not seg:
+                        return False
+            async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as rs:
+                if rs.status not in (200, 206):
+                    return False
+                seg_bytes = await rs.content.read(1024)
+                return bool(seg_bytes)
+        except Exception:
+            return False
+
     async def probe_vod_sites(
-        self, session: aiohttp.ClientSession, sites: List[dict], timeout_sec: float = 5.0
+        self, session: aiohttp.ClientSession, sites: List[dict], timeout_sec: float = 6.0
     ) -> List[dict]:
-        """无代理直连探测点播 CMS XML 接口可用性，过滤被屏蔽或返回人机验证页的失效站。"""
+        """无代理 + okhttp UA 实测爬虫后端域名与 CMS 全链路搜播可用性，剔除假活站。"""
         async def check_site(site: dict) -> Tuple[dict, bool]:
-            if site.get("type") != 0:
+            if site.get("type") == 0:
+                ok = await self._probe_cms_site(session, site, timeout_sec)
+                print(f"  [{'vod-ok' if ok else 'vod-fail'}]   {site['name']} -> {site.get('api')}")
+                return site, ok
+
+            probe_url = self._extract_spider_probe_url(site)
+            if not probe_url:
                 return site, True
-            api_url = site.get("api", "")
-            sep = "&" if "?" in api_url else "?"
-            probe_url = f"{api_url}{sep}ac=list"
             try:
                 async with session.get(
-                    probe_url, headers=DEFAULT_HEADERS, timeout=aiohttp.ClientTimeout(total=timeout_sec)
+                    probe_url, headers=TVBOX_HEADERS, timeout=aiohttp.ClientTimeout(total=4.5), allow_redirects=True
                 ) as resp:
-                    if resp.status == 200:
-                        body = (await resp.content.read(1024)).decode("utf-8", errors="ignore")
-                        if "<rss" in body or "<?xml" in body:
-                            print(f"  [vod-ok]   {site['name']} -> {api_url}")
-                            return site, True
-            except Exception:
-                pass
-            print(f"  [vod-fail] {site['name']} -> {api_url}")
-            return site, False
+                    ok = resp.status < 500
+                    print(f"  [{'spider-ok' if ok else 'spider-fail'}] {site['name']} -> {probe_url} (HTTP {resp.status})")
+                    return site, ok
+            except Exception as e:
+                print(f"  [spider-fail] {site['name']} -> {probe_url} ({type(e).__name__})")
+                return site, False
 
         results = await asyncio.gather(*(check_site(s) for s in sites))
         alive_sites = [s for s, ok in results if ok]
         has_cms = any(s.get("type") == 0 for s in alive_sites)
         if not has_cms:
-            print("[Warn] All VOD CMS endpoints failed direct probe; keeping configured list as fallback.")
-            return sites
+            cms_fallback = [s for s in sites if s.get("type") == 0]
+            print("[Warn] All VOD CMS endpoints failed end-to-end probe; keeping configured CMS list as fallback.")
+            alive_sites.extend(cms_fallback)
         return alive_sites
 
     @staticmethod
@@ -385,11 +453,11 @@ class TvFlowEngine:
 
         vod_cfg = self.config.get("vod", {})
         spider_raw_url = vod_cfg.get(
-            "spider_url", "https://raw.githubusercontent.com/qist/tvbox/master/jar/fan.txt"
+            "spider_url", "https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar"
         )
-        spider_filename = vod_cfg.get("spider_filename", "fan.txt")
-        spider_fallback_md5 = vod_cfg.get("spider_fallback_md5", "260ed9feb9da3e76147be7ee9e017005")
-        upstream_box_url = vod_cfg.get("upstream_box_url", "https://raw.githubusercontent.com/qist/tvbox/master/0826.json")
+        spider_filename = vod_cfg.get("spider_filename", "spider.jar")
+        spider_fallback_md5 = vod_cfg.get("spider_fallback_md5", "8ff7932639139ed592c55aacec6b5bc0")
+        upstream_box_url = vod_cfg.get("upstream_box_url", "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json")
         upstream_rules_url = vod_cfg.get("upstream_rules_url", "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json")
         curated_spider_apis = vod_cfg.get("curated_spider_apis", [])
         epg_raw_url = vod_cfg.get("epg_url", "https://raw.githubusercontent.com/fanmingming/live/main/e.xml")
@@ -401,8 +469,8 @@ class TvFlowEngine:
 
         spider_file = output_dir / spider_filename
         epg_file = output_dir / "e.xml"
-        upstream_box_file = output_dir / "qist_0826.json"
-        upstream_rules_file = output_dir / "qist_jsm.json"
+        upstream_box_file = output_dir / "qist_jsm.json"
+        upstream_rules_file = output_dir / "qist_rules.json" if upstream_rules_url != upstream_box_url else upstream_box_file
 
         all_raw_items: List[StreamItem] = []
 
@@ -419,7 +487,7 @@ class TvFlowEngine:
             else:
                 print("[tv-flow] --vod-only mode: skipping live upstream harvesting.")
 
-            spider_bytes, epg_bytes, box_bytes, rules_bytes = await asyncio.gather(
+            fetch_coros = [
                 self.sync_cached_asset(
                     fetch_session, spider_raw_url, spider_file, spider_filename, magic_prefix=b"PK", min_bytes=100_000
                 ),
@@ -427,12 +495,18 @@ class TvFlowEngine:
                     fetch_session, epg_raw_url, epg_file, "e.xml", magic_prefix=b"<tv", min_bytes=10_000
                 ),
                 self.sync_cached_asset(
-                    fetch_session, upstream_box_url, upstream_box_file, "0826.json", magic_prefix=b"{", min_bytes=1_000
+                    fetch_session, upstream_box_url, upstream_box_file, upstream_box_file.name, magic_prefix=b"{", min_bytes=1_000
                 ),
-                self.sync_cached_asset(
-                    fetch_session, upstream_rules_url, upstream_rules_file, "jsm.json", magic_prefix=b"{", min_bytes=1_000
-                ),
-            )
+            ]
+            if upstream_rules_url != upstream_box_url:
+                fetch_coros.append(
+                    self.sync_cached_asset(
+                        fetch_session, upstream_rules_url, upstream_rules_file, upstream_rules_file.name, magic_prefix=b"{", min_bytes=1_000
+                    )
+                )
+            fetched_assets = await asyncio.gather(*fetch_coros)
+            spider_bytes, epg_bytes, box_bytes = fetched_assets[0], fetched_assets[1], fetched_assets[2]
+            rules_bytes = fetched_assets[3] if len(fetched_assets) > 3 else box_bytes
 
         spider_md5 = hashlib.md5(spider_bytes).hexdigest() if spider_bytes else spider_fallback_md5
         upstream_box_data = _parse_json_lenient(box_bytes.decode("utf-8", errors="ignore")) if box_bytes else None
@@ -441,11 +515,11 @@ class TvFlowEngine:
         curated_spiders = self._extract_curated_spiders(upstream_box_data, curated_spider_apis)
         ad_rules, ad_domains, player_flags = self._extract_ad_rules(upstream_rules_data)
         print(
-            f"[tv-flow] Curated direct-play spiders: {len(curated_spiders)}, "
+            f"[tv-flow] Pure-Java curated spiders: {len(curated_spiders)}, "
             f"ad-removal rules: {len(ad_rules)}, blocked ad domains: {len(ad_domains)}"
         )
 
-        # 2. 直播聚合（非 vod_only）与点播 CMS 直连测活
+        # 2. 直播聚合（非 vod_only）与点播全链路真测活（爬虫后端 + CMS 搜剧与分片播放）
         channel_map: Dict[str, List[StreamItem]] = {}
         if not vod_only:
             for item in all_raw_items:
@@ -458,11 +532,12 @@ class TvFlowEngine:
                     channel_map[cname].append(item)
             print(f"[tv-flow] Total unique channels found: {len(channel_map)}. Starting deep stream & VOD probing...")
         else:
-            print("[tv-flow] Starting direct VOD CMS probing...")
+            print("[tv-flow] Starting end-to-end VOD spider & CMS probing (okhttp UA, no proxy)...")
 
+        candidate_sites = self._merge_sites(curated_spiders, configured_cms_sites)
         probe_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
         async with aiohttp.ClientSession(connector=probe_connector, trust_env=False) as probe_session:
-            vod_probe_task = self.probe_vod_sites(probe_session, configured_cms_sites)
+            vod_probe_task = self.probe_vod_sites(probe_session, candidate_sites)
             if not vod_only:
                 sem = asyncio.Semaphore(concurrency)
 
@@ -477,11 +552,9 @@ class TvFlowEngine:
                     for it in stream_list[:sample_count]:
                         tasks.append(sem_probe(it))
 
-                _, verified_cms = await asyncio.gather(asyncio.gather(*tasks), vod_probe_task)
+                _, all_sites = await asyncio.gather(asyncio.gather(*tasks), vod_probe_task)
             else:
-                verified_cms = await vod_probe_task
-
-        all_sites = self._merge_sites(curated_spiders, verified_cms)
+                all_sites = await vod_probe_task
 
         # 3. 导出 M3U（非 vod_only 时刷新；vod_only 时保留现有 M3U）
         mom_file = output_dir / self.config.get("output", {}).get("mom_file", "mom-live.m3u")
