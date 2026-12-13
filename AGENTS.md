@@ -29,9 +29,9 @@
    - 聚合 `CCSH/IPTV`、`best-fan/iptv-sources`、`zbds`、`fanmingming/live` 多上游，GitHub 代理异常时自动降级 `gh-proxy.com` / `ghproxy.net` 镜像；
    - 两段式 HLS 深度探针：校验 `.m3u8` 后继续穿透验证首个 `.ts` 媒体分片返回 200/206 且非空视频字节；对裸 IPv4 中转施加轻微惩罚，优先保留国内 IPv6 与 CDN 域名流。
 3. **点播引擎与三端配置交付**：
-   - 自动同步上游 `qist/tvbox` 最新 `fan.txt`（1.38MB 缓存至本地 Caddy `/tv/fan.txt` 并动态校验 MD5）与 `0826.json` 精选直连高清爬虫站（剔除网盘扫码、看球与推广杂项），叠加 4 个无代理实测直连 CMS XML 接口作兜底；
+   - 自动同步上游 `qist/tvbox` 纯 Java `spider.jar`（1.77MB 零原生 `.so` 锁，132 个爬虫类，缓存至本地 Caddy `/tv/spider.jar` 并动态校验 MD5）与 `jsm.json` 精选免登录高清直连爬虫站（剔除网盘扫码、看球与失效相对路径），叠加端到端搜剧与分片实测通过的直连 CMS XML 接口作兜底；
    - 自动注入 `jsm.json` 中的 `m3u8` 切片级去广告 `rules`（过滤 `#EXT-X-DISCONTINUITY` 插播广告）与 `ads` 广告域名拦截；
-   - 同步输出三端配置：`box-lan.json`（家庭局域网 `192.168.0.116:20180`）、`box-ipv6.json`（外网 IPv6 `fn.zongqir.com:20180`）与 `box.json`（公网 `gh-proxy.com` 全网通用）。
+   - 同步输出三端配置：`box-lan.json`（家庭局域网 `192.168.0.116:20180`）、`box-ipv6.json`（外网 IPv6 `fn.zongqir.com:20180`）与 `box.json`（公网 `gh-proxy.org` 兼容 `okhttp` UA 全网通用）。
 4. **单点调度与双端推送**：
    - 由本地 Dagu (`tv_flow_daily_probe`) 每日凌晨 04:00 唯一调度触发（GitHub Actions 仅保留 `workflow_dispatch` 手动入口）；
    - 测活重构后原子提交并推送至 GitHub 与 Gitee。
