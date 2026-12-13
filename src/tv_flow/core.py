@@ -350,10 +350,40 @@ class TvFlowEngine:
         except Exception:
             return False
 
+    async def _probe_spider_backend(self, session: aiohttp.ClientSession, probe_url: str) -> Tuple[bool, str]:
+        """穿透 COS/OSS 外壳配置（如返回内层 domain/URL），实测真实后台服务是否存活。"""
+        timeout = aiohttp.ClientTimeout(total=4.5)
+        try:
+            async with session.get(probe_url, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as resp:
+                if resp.status >= 500:
+                    return False, f"HTTP {resp.status}"
+                raw = (await resp.content.read(1024)).decode("utf-8", errors="ignore").strip()
+
+            inner_url: Optional[str] = None
+            if raw.startswith("http"):
+                inner_url = raw.splitlines()[0].strip()
+            elif raw.startswith("{"):
+                try:
+                    parsed = json.loads(raw)
+                    dom = parsed.get("domain") if isinstance(parsed, dict) else None
+                    if isinstance(dom, str) and dom.startswith("http"):
+                        inner_url = dom.strip()
+                except Exception:
+                    pass
+
+            if inner_url:
+                async with session.get(inner_url, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as inner_resp:
+                    ok = inner_resp.status < 500
+                    return ok, f"inner {inner_url} -> HTTP {inner_resp.status}"
+
+            return resp.status < 500, f"HTTP {resp.status}"
+        except Exception as e:
+            return False, type(e).__name__
+
     async def probe_vod_sites(
         self, session: aiohttp.ClientSession, sites: List[dict], timeout_sec: float = 6.0
     ) -> List[dict]:
-        """无代理 + okhttp UA 实测爬虫后端域名与 CMS 全链路搜播可用性，剔除假活站。"""
+        """无代理 + okhttp UA 实测爬虫两级后端与 CMS 全链路搜播可用性，剔除假活站。"""
         async def check_site(site: dict) -> Tuple[dict, bool]:
             if site.get("type") == 0:
                 ok = await self._probe_cms_site(session, site, timeout_sec)
@@ -363,16 +393,9 @@ class TvFlowEngine:
             probe_url = self._extract_spider_probe_url(site)
             if not probe_url:
                 return site, True
-            try:
-                async with session.get(
-                    probe_url, headers=TVBOX_HEADERS, timeout=aiohttp.ClientTimeout(total=4.5), allow_redirects=True
-                ) as resp:
-                    ok = resp.status < 500
-                    print(f"  [{'spider-ok' if ok else 'spider-fail'}] {site['name']} -> {probe_url} (HTTP {resp.status})")
-                    return site, ok
-            except Exception as e:
-                print(f"  [spider-fail] {site['name']} -> {probe_url} ({type(e).__name__})")
-                return site, False
+            ok, detail = await self._probe_spider_backend(session, probe_url)
+            print(f"  [{'spider-ok' if ok else 'spider-fail'}] {site['name']} -> {probe_url} ({detail})")
+            return site, ok
 
         results = await asyncio.gather(*(check_site(s) for s in sites))
         alive_sites = [s for s, ok in results if ok]
@@ -385,6 +408,7 @@ class TvFlowEngine:
 
     @staticmethod
     def _merge_sites(curated_spiders: List[dict], fallback_cms: List[dict]) -> List[dict]:
+        """将高可用首页主力站（小苹果 -> 非凡/光速/虎牙）置顶，豆瓣垫后，避免首页白屏。"""
         merged: List[dict] = []
         seen_keys = set()
         for site in curated_spiders + fallback_cms:
@@ -392,7 +416,21 @@ class TvFlowEngine:
             if key and key not in seen_keys:
                 seen_keys.add(key)
                 merged.append(site)
-        return merged
+
+        def sort_priority(site: dict) -> Tuple[int, int]:
+            key = str(site.get("key", ""))
+            api = str(site.get("api", ""))
+            if key == "苹果":
+                return (0, 0)
+            if key == "feifan":
+                return (1, 0)
+            if site.get("type") == 0:
+                return (2, 0)
+            if api == "csp_Douban":
+                return (9, 0)
+            return (3, 0)
+
+        return sorted(merged, key=sort_priority)
 
     @staticmethod
     def _build_box_config(
@@ -552,9 +590,10 @@ class TvFlowEngine:
                     for it in stream_list[:sample_count]:
                         tasks.append(sem_probe(it))
 
-                _, all_sites = await asyncio.gather(asyncio.gather(*tasks), vod_probe_task)
+                _, verified_sites = await asyncio.gather(asyncio.gather(*tasks), vod_probe_task)
             else:
-                all_sites = await vod_probe_task
+                verified_sites = await vod_probe_task
+        all_sites = self._merge_sites(verified_sites, [])
 
         # 3. 导出 M3U（非 vod_only 时刷新；vod_only 时保留现有 M3U）
         mom_file = output_dir / self.config.get("output", {}).get("mom_file", "mom-live.m3u")
