@@ -40,10 +40,10 @@
       "filterable": 1
     },
     {
-      "key": "haohua",
-      "name": "豪华影视 (直连)",
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
       "type": 0,
-      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -67,10 +67,10 @@
       "filterable": 1
     },
     {
-      "key": "huya",
-      "name": "虎牙影视 (直连)",
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
       "type": 0,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
