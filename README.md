@@ -12,7 +12,14 @@
 
 - **多源异构抓取**：聚合 `CCSH/IPTV`、`best-fan/iptv-sources`、`zbds`、`fanmingming/live` 等权威公网源，代理异常时自动降级镜像；
 - **两段式 HLS 深度探针**：`aiohttp` 并发检测 `.m3u8` 与首个媒体分片 `.ts` 真实可下载性，剔除“200 空壳”死链，按延时升序重排；
-- **点播直连探活与本地静态缓存**：自动实测点播 CMS 接口直连可用性，并缓存 `pg.jar`（动态校验 MD5）与 `e.xml` 至本地 Caddy；
+- **点播引擎极致优化与去广告**：
+  - 每日自动同步 `qist/tvbox` 最新 `fan.txt`（缓存至 Caddy `/tv/fan.txt` 并动态校验 MD5）与精选免登录高清直连爬虫站，叠加 4 个无代理直连实测 CMS 兜底；
+  - 注入 `m3u8` 切片去广告 `rules` 与 `ads` 域名拦截，自动切除采集流插播广告；
+  - 支持 `--vod-only` 十秒快速刷新点播；
+- **三端同源分发（LAN / IPv6 / 公网）**：
+  - `box-lan.json`（Caddy `http://192.168.0.116:20180/tv/box.json`）：家里局域网毫秒级秒开；
+  - `box-ipv6.json`（Caddy `http://fn.zongqir.com:20180/tv/box-ipv6.json`）：外网 IPv6 直连 NAS；
+  - `box.json`（GitHub + `gh-proxy.com`）：IPv4/IPv6 全网通用；
 - **长辈/极客分级交付**：
   - `mom-live.m3u`：严格锁定央视与核心卫视 25 频道白名单，每个频道只留 1 条响应最快的优质流；
   - `pro-live.m3u`：全量高刷、超清备用流；

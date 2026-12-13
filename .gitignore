@@ -6,4 +6,6 @@ __pycache__/
 dist/
 build/
 output/*.jar
+output/fan.txt
 output/e.xml
+output/qist_*.json

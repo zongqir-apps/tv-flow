@@ -7,7 +7,7 @@ import shutil
 import socket
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urljoin
 
 import aiohttp
@@ -54,6 +54,16 @@ def _extract_first_media_url(playlist_text: str, base_url: str) -> Optional[str]
 
 def _is_bare_ipv4_url(url: str) -> bool:
     return bool(re.match(r"^https?://\d+\.\d+\.\d+\.\d+(:\d+)?/", url))
+
+
+def _parse_json_lenient(raw_text: str) -> Optional[Dict[str, Any]]:
+    """解析可能含单行 // 注释的 TVBox JSON 配置。"""
+    cleaned = re.sub(r"^\s*//.*$", "", raw_text, flags=re.MULTILINE)
+    try:
+        data = json.loads(cleaned)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
 
 
 class StreamItem:
@@ -149,7 +159,6 @@ class TvFlowEngine:
                     item.is_alive = False
                     return False
 
-            # 兼容嵌套 master playlist：向下再跟一跳拿到真实媒体分片
             if ".m3u8" in seg_url.lower().split("?")[0]:
                 async with session.get(seg_url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True) as sub_resp:
                     if sub_resp.status != 200:
@@ -174,7 +183,6 @@ class TvFlowEngine:
             if "github.io" in item.url or "githubusercontent.com" in item.url:
                 latency += 600.0
             elif _is_bare_ipv4_url(item.url):
-                # 轻微惩罚裸 IPv4 中转，使同延迟下国内 IPv6 / CDN 域名流优先胜出
                 latency += 150.0
             item.latency_ms = latency
             item.is_alive = True
@@ -221,7 +229,7 @@ class TvFlowEngine:
         magic_prefix: Optional[bytes] = None,
         min_bytes: int = 1024,
     ) -> Optional[bytes]:
-        """下载并校验静态依赖（pg.jar / e.xml），失败时回退保留本地已有缓存。"""
+        """下载并校验静态依赖（fan.txt / e.xml / 上游 JSON），失败时回退保留本地已有缓存。"""
         data = await self.fetch_bytes_with_fallback(session, url, timeout_sec=60.0)
         is_valid = bool(
             data
@@ -241,6 +249,39 @@ class TvFlowEngine:
 
         print(f"[Warn] Failed to fetch {label} and no local cache exists.")
         return None
+
+    @staticmethod
+    def _extract_curated_spiders(box_data: Optional[dict], allowed_apis: List[str]) -> List[dict]:
+        """从上游 0826.json 提取免登录直连的高清影视爬虫站，过滤网盘/看球/广告/相对脚本。"""
+        if not box_data:
+            return []
+        allowed_set = set(allowed_apis)
+        curated: List[dict] = []
+        for site in box_data.get("sites", []):
+            api = str(site.get("api", ""))
+            if api not in allowed_set or api.startswith("./"):
+                continue
+            ext_str = json.dumps(site.get("ext", ""), ensure_ascii=False)
+            if "Cloud-drive" in ext_str:
+                continue
+            cleaned = dict(site)
+            if api == "csp_DouDouGuard":
+                cleaned["name"] = "豆瓣热播 (推荐)"
+            curated.append(cleaned)
+        return curated
+
+    @staticmethod
+    def _extract_ad_rules(rules_data: Optional[dict]) -> Tuple[List[dict], List[str], List[str]]:
+        """从上游 jsm.json 提取切片去广告 rules（剔除 proxy 规则）、ads 黑名单与 flags。"""
+        if not rules_data:
+            return [], [], []
+        rules = [
+            r for r in rules_data.get("rules", [])
+            if isinstance(r, dict) and r.get("name") != "proxy"
+        ]
+        ads = [str(a) for a in rules_data.get("ads", []) if a]
+        flags = [str(f) for f in rules_data.get("flags", []) if f]
+        return rules, ads, flags
 
     async def probe_vod_sites(
         self, session: aiohttp.ClientSession, sites: List[dict], timeout_sec: float = 5.0
@@ -274,16 +315,30 @@ class TvFlowEngine:
             return sites
         return alive_sites
 
+    @staticmethod
+    def _merge_sites(curated_spiders: List[dict], fallback_cms: List[dict]) -> List[dict]:
+        merged: List[dict] = []
+        seen_keys = set()
+        for site in curated_spiders + fallback_cms:
+            key = site.get("key")
+            if key and key not in seen_keys:
+                seen_keys.add(key)
+                merged.append(site)
+        return merged
+
+    @staticmethod
     def _build_box_config(
-        self,
         spider: str,
         wallpaper: str,
         sites: List[dict],
         mom_url: str,
         pro_url: str,
         epg_url: str,
+        rules: List[dict],
+        ads: List[str],
+        flags: List[str],
     ) -> dict:
-        cfg = {
+        cfg: Dict[str, Any] = {
             "spider": spider,
             "sites": sites,
             "lives": [
@@ -307,9 +362,15 @@ class TvFlowEngine:
         }
         if wallpaper:
             cfg["wallpaper"] = wallpaper
+        if flags:
+            cfg["flags"] = flags
+        if rules:
+            cfg["rules"] = rules
+        if ads:
+            cfg["ads"] = ads
         return cfg
 
-    async def run(self, max_concurrent: Optional[int] = None) -> Tuple[int, int]:
+    async def run(self, max_concurrent: Optional[int] = None, vod_only: bool = False) -> Tuple[int, int]:
         concurrency = max_concurrent or self.config.get("probe", {}).get("concurrency", 50)
         timeout_sec = self.config.get("probe", {}).get("timeout_seconds", 3.5)
         mom_whitelist = self.config.get("mom_whitelist", [])
@@ -322,159 +383,224 @@ class TvFlowEngine:
         loop = asyncio.get_running_loop()
         loop.set_exception_handler(lambda l, ctx: None)
 
-        print("[tv-flow] Starting upstream harvesting...")
-        all_raw_items: List[StreamItem] = []
-
         vod_cfg = self.config.get("vod", {})
         spider_raw_url = vod_cfg.get(
-            "spider_url", "https://raw.githubusercontent.com/gaotianliuyun/gao/master/jar/pg.jar"
+            "spider_url", "https://raw.githubusercontent.com/qist/tvbox/master/jar/fan.txt"
         )
-        spider_fallback_md5 = vod_cfg.get("spider_fallback_md5", "dffec63fb83a2b31b8606bd4bf6bead9")
+        spider_filename = vod_cfg.get("spider_filename", "fan.txt")
+        spider_fallback_md5 = vod_cfg.get("spider_fallback_md5", "260ed9feb9da3e76147be7ee9e017005")
+        upstream_box_url = vod_cfg.get("upstream_box_url", "https://raw.githubusercontent.com/qist/tvbox/master/0826.json")
+        upstream_rules_url = vod_cfg.get("upstream_rules_url", "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json")
+        curated_spider_apis = vod_cfg.get("curated_spider_apis", [])
         epg_raw_url = vod_cfg.get("epg_url", "https://raw.githubusercontent.com/fanmingming/live/main/e.xml")
         lan_base = vod_cfg.get("lan_base_url", "http://192.168.0.116:20180/tv").rstrip("/")
+        ipv6_base = vod_cfg.get("ipv6_base_url", "http://fn.zongqir.com:20180/tv").rstrip("/")
         github_repo = vod_cfg.get("github_repo", "zongqir-apps/tv-flow")
         wallpaper_url = vod_cfg.get("wallpaper_url", "")
-        configured_sites = vod_cfg.get("sites", [])
+        configured_cms_sites = vod_cfg.get("sites", [])
 
-        pg_jar_file = output_dir / "pg.jar"
+        spider_file = output_dir / spider_filename
         epg_file = output_dir / "e.xml"
+        upstream_box_file = output_dir / "qist_0826.json"
+        upstream_rules_file = output_dir / "qist_jsm.json"
 
-        # 1. 抓取上游源与缓存静态依赖（pg.jar / e.xml）
+        all_raw_items: List[StreamItem] = []
+
+        # 1. 拉取点播底座与上游源
         fetch_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
         async with aiohttp.ClientSession(connector=fetch_connector, trust_env=True) as fetch_session:
-            for src in self.config.get("upstreams", []):
-                if src.get("enabled", True):
-                    items = await self.fetch_upstream(fetch_session, src["url"])
-                    print(f"  -> {src['name']}: {len(items)} streams fetched.")
-                    all_raw_items.extend(items)
+            if not vod_only:
+                print("[tv-flow] Starting upstream harvesting...")
+                for src in self.config.get("upstreams", []):
+                    if src.get("enabled", True):
+                        items = await self.fetch_upstream(fetch_session, src["url"])
+                        print(f"  -> {src['name']}: {len(items)} streams fetched.")
+                        all_raw_items.extend(items)
+            else:
+                print("[tv-flow] --vod-only mode: skipping live upstream harvesting.")
 
-            pg_bytes = await self.sync_cached_asset(
-                fetch_session, spider_raw_url, pg_jar_file, "pg.jar", magic_prefix=b"PK", min_bytes=100_000
+            spider_bytes, epg_bytes, box_bytes, rules_bytes = await asyncio.gather(
+                self.sync_cached_asset(
+                    fetch_session, spider_raw_url, spider_file, spider_filename, magic_prefix=b"PK", min_bytes=100_000
+                ),
+                self.sync_cached_asset(
+                    fetch_session, epg_raw_url, epg_file, "e.xml", magic_prefix=b"<tv", min_bytes=10_000
+                ),
+                self.sync_cached_asset(
+                    fetch_session, upstream_box_url, upstream_box_file, "0826.json", magic_prefix=b"{", min_bytes=1_000
+                ),
+                self.sync_cached_asset(
+                    fetch_session, upstream_rules_url, upstream_rules_file, "jsm.json", magic_prefix=b"{", min_bytes=1_000
+                ),
             )
-            epg_bytes = await self.sync_cached_asset(
-                fetch_session, epg_raw_url, epg_file, "e.xml", magic_prefix=b"<tv", min_bytes=10_000
-            )
 
-        pg_md5 = hashlib.md5(pg_bytes).hexdigest() if pg_bytes else spider_fallback_md5
+        spider_md5 = hashlib.md5(spider_bytes).hexdigest() if spider_bytes else spider_fallback_md5
+        upstream_box_data = _parse_json_lenient(box_bytes.decode("utf-8", errors="ignore")) if box_bytes else None
+        upstream_rules_data = _parse_json_lenient(rules_bytes.decode("utf-8", errors="ignore")) if rules_bytes else None
 
-        # 2. 按标准化频道聚合去重
+        curated_spiders = self._extract_curated_spiders(upstream_box_data, curated_spider_apis)
+        ad_rules, ad_domains, player_flags = self._extract_ad_rules(upstream_rules_data)
+        print(
+            f"[tv-flow] Curated direct-play spiders: {len(curated_spiders)}, "
+            f"ad-removal rules: {len(ad_rules)}, blocked ad domains: {len(ad_domains)}"
+        )
+
+        # 2. 直播聚合（非 vod_only）与点播 CMS 直连测活
         channel_map: Dict[str, List[StreamItem]] = {}
-        for item in all_raw_items:
-            cname = item.clean_name()
-            if not cname:
-                continue
-            if cname not in channel_map:
-                channel_map[cname] = []
-            if item.url not in [x.url for x in channel_map[cname]]:
-                channel_map[cname].append(item)
+        if not vod_only:
+            for item in all_raw_items:
+                cname = item.clean_name()
+                if not cname:
+                    continue
+                if cname not in channel_map:
+                    channel_map[cname] = []
+                if item.url not in [x.url for x in channel_map[cname]]:
+                    channel_map[cname].append(item)
+            print(f"[tv-flow] Total unique channels found: {len(channel_map)}. Starting deep stream & VOD probing...")
+        else:
+            print("[tv-flow] Starting direct VOD CMS probing...")
 
-        print(f"[tv-flow] Total unique channels found: {len(channel_map)}. Starting deep stream & VOD probing...")
-
-        # 3. 测活探针（必须直连，绝不走境外代理，模拟家庭电视真实网络环境）
         probe_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
         async with aiohttp.ClientSession(connector=probe_connector, trust_env=False) as probe_session:
-            sem = asyncio.Semaphore(concurrency)
+            vod_probe_task = self.probe_vod_sites(probe_session, configured_cms_sites)
+            if not vod_only:
+                sem = asyncio.Semaphore(concurrency)
 
-            async def sem_probe(it: StreamItem):
-                async with sem:
-                    return await self.probe_stream(probe_session, it, timeout_sec)
+                async def sem_probe(it: StreamItem):
+                    async with sem:
+                        return await self.probe_stream(probe_session, it, timeout_sec)
 
-            tasks = []
-            for cname, stream_list in channel_map.items():
-                is_mom_channel = any(target.lower() == cname.lower() for target in mom_whitelist)
-                sample_count = len(stream_list) if is_mom_channel else min(len(stream_list), 3)
-                for it in stream_list[:sample_count]:
-                    tasks.append(sem_probe(it))
+                tasks = []
+                for cname, stream_list in channel_map.items():
+                    is_mom_channel = any(target.lower() == cname.lower() for target in mom_whitelist)
+                    sample_count = len(stream_list) if is_mom_channel else min(len(stream_list), 3)
+                    for it in stream_list[:sample_count]:
+                        tasks.append(sem_probe(it))
 
-            live_probe_task = asyncio.gather(*tasks)
-            vod_probe_task = self.probe_vod_sites(probe_session, configured_sites)
-            _, verified_sites = await asyncio.gather(live_probe_task, vod_probe_task)
+                _, verified_cms = await asyncio.gather(asyncio.gather(*tasks), vod_probe_task)
+            else:
+                verified_cms = await vod_probe_task
 
-        # 4. 结果构建
-        mom_results: List[StreamItem] = []
-        pro_results: List[StreamItem] = []
+        all_sites = self._merge_sites(curated_spiders, verified_cms)
 
-        for target_name in mom_whitelist:
-            for cname, items in channel_map.items():
-                if target_name.lower() == cname.lower():
-                    alive = [x for x in items if x.is_alive]
-                    if alive:
-                        alive.sort(key=lambda x: x.latency_ms)
-                        mom_results.append(alive[0])
-                    break
-
-        pro_max = self.config.get("probe", {}).get("pro_max_streams_per_channel", 2)
-        for cname, items in channel_map.items():
-            alive = [x for x in items if x.is_alive]
-            if alive:
-                alive.sort(key=lambda x: x.latency_ms)
-                pro_results.extend(alive[:pro_max])
-
-        # 5. 导出 M3U 与 TVBox/FongMi 单仓配置
+        # 3. 导出 M3U（非 vod_only 时刷新；vod_only 时保留现有 M3U）
         mom_file = output_dir / self.config.get("output", {}).get("mom_file", "mom-live.m3u")
         pro_file = output_dir / self.config.get("output", {}).get("pro_file", "pro-live.m3u")
 
         wan_epg_url = f"{WAN_MIRROR_PREFIX}{epg_raw_url}"
         lan_epg_url = f"{lan_base}/e.xml" if epg_bytes else wan_epg_url
+        ipv6_epg_url = f"{ipv6_base}/e.xml" if epg_bytes else wan_epg_url
 
-        with open(mom_file, "w", encoding="utf-8") as f:
-            f.write(f'#EXTM3U name="Mom-Live-AutoHeal" x-tvg-url="{lan_epg_url}"\n')
-            for it in mom_results:
-                f.write(f"{it.raw_extinf}\n{it.url}\n")
+        mom_count = 0
+        pro_count = 0
+        if not vod_only:
+            mom_results: List[StreamItem] = []
+            pro_results: List[StreamItem] = []
 
-        with open(pro_file, "w", encoding="utf-8") as f:
-            f.write(f'#EXTM3U name="Pro-Live-All" x-tvg-url="{lan_epg_url}"\n')
-            for it in pro_results:
-                f.write(f"{it.raw_extinf}\n{it.url}\n")
+            for target_name in mom_whitelist:
+                for cname, items in channel_map.items():
+                    if target_name.lower() == cname.lower():
+                        alive = [x for x in items if x.is_alive]
+                        if alive:
+                            alive.sort(key=lambda x: x.latency_ms)
+                            mom_results.append(alive[0])
+                        break
 
-        wan_spider = f"{WAN_MIRROR_PREFIX}{spider_raw_url};md5;{pg_md5}"
-        lan_spider = f"{lan_base}/pg.jar;md5;{pg_md5}" if pg_bytes else wan_spider
+            pro_max = self.config.get("probe", {}).get("pro_max_streams_per_channel", 2)
+            for cname, items in channel_map.items():
+                alive = [x for x in items if x.is_alive]
+                if alive:
+                    alive.sort(key=lambda x: x.latency_ms)
+                    pro_results.extend(alive[:pro_max])
+
+            with open(mom_file, "w", encoding="utf-8") as f:
+                f.write(f'#EXTM3U name="Mom-Live-AutoHeal" x-tvg-url="{lan_epg_url}"\n')
+                for it in mom_results:
+                    f.write(f"{it.raw_extinf}\n{it.url}\n")
+
+            with open(pro_file, "w", encoding="utf-8") as f:
+                f.write(f'#EXTM3U name="Pro-Live-All" x-tvg-url="{lan_epg_url}"\n')
+                for it in pro_results:
+                    f.write(f"{it.raw_extinf}\n{it.url}\n")
+
+            mom_count = len(mom_results)
+            pro_count = len(pro_results)
+
+        # 4. 导出三端配置（LAN 局域网 / IPv6 外网 NAS / 公网加速版）
+        wan_spider = f"{WAN_MIRROR_PREFIX}{spider_raw_url};md5;{spider_md5}"
+        lan_spider = f"{lan_base}/{spider_filename};md5;{spider_md5}" if spider_bytes else wan_spider
+        ipv6_spider = f"{ipv6_base}/{spider_filename};md5;{spider_md5}" if spider_bytes else wan_spider
 
         lan_box = self._build_box_config(
             spider=lan_spider,
             wallpaper=wallpaper_url,
-            sites=verified_sites,
+            sites=all_sites,
             mom_url=f"{lan_base}/live.m3u",
             pro_url=f"{lan_base}/pro.m3u",
             epg_url=lan_epg_url,
+            rules=ad_rules,
+            ads=ad_domains,
+            flags=player_flags,
+        )
+        ipv6_box = self._build_box_config(
+            spider=ipv6_spider,
+            wallpaper=wallpaper_url,
+            sites=all_sites,
+            mom_url=f"{ipv6_base}/live.m3u",
+            pro_url=f"{ipv6_base}/pro.m3u",
+            epg_url=ipv6_epg_url,
+            rules=ad_rules,
+            ads=ad_domains,
+            flags=player_flags,
         )
         wan_box = self._build_box_config(
             spider=wan_spider,
             wallpaper=wallpaper_url,
-            sites=verified_sites,
+            sites=all_sites,
             mom_url=f"{WAN_MIRROR_PREFIX}https://raw.githubusercontent.com/{github_repo}/main/output/mom-live.m3u",
             pro_url=f"{WAN_MIRROR_PREFIX}https://raw.githubusercontent.com/{github_repo}/main/output/pro-live.m3u",
             epg_url=wan_epg_url,
+            rules=ad_rules,
+            ads=ad_domains,
+            flags=player_flags,
         )
 
         box_lan_file = output_dir / "box-lan.json"
+        box_ipv6_file = output_dir / "box-ipv6.json"
         box_wan_file = output_dir / "box.json"
         vod_legacy_file = output_dir / self.config.get("output", {}).get("vod_template", "vod-config.json")
 
         for target_path, payload in [
             (box_lan_file, lan_box),
+            (box_ipv6_file, ipv6_box),
             (box_wan_file, wan_box),
             (vod_legacy_file, wan_box),
         ]:
             with open(target_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
 
-        # 6. 自动分发至本地 Caddy 静态站点 (局域网直连)
+        # 5. 自动分发至本地 Caddy 静态站点 (LAN + IPv6 双栈共用目录)
         try:
             CADDY_TV_DIR.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(mom_file, CADDY_TV_DIR / "live.m3u")
-            shutil.copy2(mom_file, CADDY_TV_DIR / "mom-live.m3u")
-            shutil.copy2(pro_file, CADDY_TV_DIR / "pro.m3u")
-            shutil.copy2(pro_file, CADDY_TV_DIR / "pro-live.m3u")
+            if mom_file.exists():
+                shutil.copy2(mom_file, CADDY_TV_DIR / "live.m3u")
+                shutil.copy2(mom_file, CADDY_TV_DIR / "mom-live.m3u")
+            if pro_file.exists():
+                shutil.copy2(pro_file, CADDY_TV_DIR / "pro.m3u")
+                shutil.copy2(pro_file, CADDY_TV_DIR / "pro-live.m3u")
             shutil.copy2(box_lan_file, CADDY_TV_DIR / "box.json")
+            shutil.copy2(box_ipv6_file, CADDY_TV_DIR / "box-ipv6.json")
             shutil.copy2(box_wan_file, CADDY_TV_DIR / "box-wan.json")
-            if pg_jar_file.exists():
-                shutil.copy2(pg_jar_file, CADDY_TV_DIR / "pg.jar")
+            if spider_file.exists():
+                shutil.copy2(spider_file, CADDY_TV_DIR / spider_filename)
             if epg_file.exists():
                 shutil.copy2(epg_file, CADDY_TV_DIR / "e.xml")
-            print(f"[tv-flow] Successfully synchronized to Caddy LAN site: {CADDY_TV_DIR}")
+            print(f"[tv-flow] Successfully synchronized to Caddy LAN/IPv6 site: {CADDY_TV_DIR}")
         except Exception as e:
             print(f"[tv-flow] Notice: Could not sync to Caddy site ({e})")
 
-        print(f"[tv-flow] Completed. Mom Channels: {len(mom_results)}, Pro Streams: {len(pro_results)}")
-        return len(mom_results), len(pro_results)
+        print(
+            f"[tv-flow] Completed. Total VOD Sites: {len(all_sites)}, "
+            f"Mom Channels: {mom_count}, Pro Streams: {pro_count}"
+        )
+        return mom_count, pro_count

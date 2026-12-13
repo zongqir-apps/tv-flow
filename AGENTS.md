@@ -8,7 +8,8 @@
 
 | 场景 | 命令 | 说明 |
 | :--- | :--- | :--- |
-| **全量抓取与测活** | `tv-flow run` | 并发拉取上游源，异步测活各频道流地址，剔除死链并生成 `mom-live.m3u` 与 `pro-live.m3u`。 |
+| **全量抓取与测活** | `tv-flow run` | 并发拉取上游直播与点播底座，测活各频道流与点播接口，生成 `mom-live.m3u`、`pro-live.m3u`、`box-lan.json`、`box-ipv6.json`、`box.json`。 |
+| **点播快速刷新** | `tv-flow run --vod-only` | 跳过千路直播测活，10 秒内同步点播底座、去广告规则并刷新多端配置。 |
 | **指定并发度执行** | `tv-flow run --concurrency 30` | 调整并发协程数量以适应不同的网络带宽条件。 |
 | **指定自定义配置** | `tv-flow run -c <path>` | 指定外部 YAML 配置文件路径。 |
 
@@ -27,9 +28,10 @@
 2. **多上游冗余与两段式深度探针**：
    - 聚合 `CCSH/IPTV`、`best-fan/iptv-sources`、`zbds`、`fanmingming/live` 多上游，GitHub 代理异常时自动降级 `gh-proxy.com` / `ghproxy.net` 镜像；
    - 两段式 HLS 深度探针：校验 `.m3u8` 后继续穿透验证首个 `.ts` 媒体分片返回 200/206 且非空视频字节；对裸 IPv4 中转施加轻微惩罚，优先保留国内 IPv6 与 CDN 域名流。
-3. **点播直连探活与本地静态缓存**：
-   - 无代理直连实测点播 CMS XML 接口（非凡、光速、无尽、360），过滤屏蔽站或验证页；
-   - 自动下载并校验 `pg.jar`（动态计算 MD5）与 `e.xml` 缓存至本地 Caddy (`/vol1/1000/docker/caddy/site/tv/`)，消除电视端超时与死链。
+3. **点播引擎与三端配置交付**：
+   - 自动同步上游 `qist/tvbox` 最新 `fan.txt`（1.38MB 缓存至本地 Caddy `/tv/fan.txt` 并动态校验 MD5）与 `0826.json` 精选直连高清爬虫站（剔除网盘扫码、看球与推广杂项），叠加 4 个无代理实测直连 CMS XML 接口作兜底；
+   - 自动注入 `jsm.json` 中的 `m3u8` 切片级去广告 `rules`（过滤 `#EXT-X-DISCONTINUITY` 插播广告）与 `ads` 广告域名拦截；
+   - 同步输出三端配置：`box-lan.json`（家庭局域网 `192.168.0.116:20180`）、`box-ipv6.json`（外网 IPv6 `fn.zongqir.com:20180`）与 `box.json`（公网 `gh-proxy.com` 全网通用）。
 4. **单点调度与双端推送**：
    - 由本地 Dagu (`tv_flow_daily_probe`) 每日凌晨 04:00 唯一调度触发（GitHub Actions 仅保留 `workflow_dispatch` 手动入口）；
    - 测活重构后原子提交并推送至 GitHub 与 Gitee。

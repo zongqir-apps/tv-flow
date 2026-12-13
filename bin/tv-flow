@@ -14,15 +14,19 @@ fi
 
 export PYTHONPATH="${PROJECT_DIR}/src:${PYTHONPATH:-}"
 
-# @cmd 执行全网多源抓取、并发测活并生成自愈 M3U 文件
+# @cmd 执行全网多源抓取、并发测活并生成自愈 M3U 与点播配置
 # @option -c --config <PATH> 配置文件路径 (默认: config/config.yaml)
 # @option --concurrency <INT> 并发探测协程数 (默认: 50)
+# @flag --vod-only 仅刷新点播引擎、去广告规则与多端配置（跳过千路直播测活）
 run() {
     local config="${argc_config:-${PROJECT_DIR}/config/config.yaml}"
     local concurrency="${argc_concurrency:-}"
     local args=("-c" "$config")
     if [[ -n "$concurrency" ]]; then
         args+=("--concurrency" "$concurrency")
+    fi
+    if [[ "${argc_vod_only:-0}" == "1" ]]; then
+        args+=("--vod-only")
     fi
     exec "${VENV_PYTHON}" "${PROJECT_DIR}/src/tv_flow/cli.py" run "${args[@]}"
 }

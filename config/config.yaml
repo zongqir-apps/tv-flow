@@ -54,20 +54,35 @@ probe:
 
 vod:
   lan_base_url: "http://192.168.0.116:20180/tv"
+  ipv6_base_url: "http://fn.zongqir.com:20180/tv"
   github_repo: "zongqir-apps/tv-flow"
   gitee_repo: "hualr/tv-flow"
-  spider_url: "https://raw.githubusercontent.com/gaotianliuyun/gao/master/jar/pg.jar"
-  spider_fallback_md5: "dffec63fb83a2b31b8606bd4bf6bead9"
+  upstream_box_url: "https://raw.githubusercontent.com/qist/tvbox/master/0826.json"
+  upstream_rules_url: "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json"
+  spider_url: "https://raw.githubusercontent.com/qist/tvbox/master/jar/fan.txt"
+  spider_filename: "fan.txt"
+  spider_fallback_md5: "260ed9feb9da3e76147be7ee9e017005"
   epg_url: "https://raw.githubusercontent.com/fanmingming/live/main/e.xml"
   wallpaper_url: ""
+  # 仅保留免网盘登录、高清直连国内热播剧/影视/动漫爬虫（剔除看球、网盘扫码、推广导航与失效相对路径）
+  curated_spider_apis:
+    - "csp_DouDouGuard"
+    - "csp_LiteAppleGuard"
+    - "csp_NewCzGuard"
+    - "csp_JpysGuard"
+    - "csp_NmyswvGuard"
+    - "csp_SbaibaiGuard"
+    - "csp_YCyzGuard"
+    - "csp_AppSKGuard"
+    - "csp_AppSxGuard"
+    - "csp_AppTTGuard"
+    - "csp_DdrkGuard"
+    - "csp_ZxzjGuard"
+    - "csp_AueteGuard"
+    - "csp_Dm84Guard"
+    - "csp_YsjGuard"
+  # 兜底直连 CMS XML 采集站（每次运行无代理直连测活，配合 rules 自动切掉片中广告）
   sites:
-    - key: "douban"
-      name: "豆瓣热播 (推荐)"
-      type: 3
-      api: "csp_Douban"
-      searchable: 0
-      quickSearch: 0
-      filterable: 0
     - key: "feifan"
       name: "非凡影视 (直连)"
       type: 0
