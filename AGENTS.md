@@ -12,23 +12,25 @@
 | **点播快速刷新** | `tv-flow run --vod-only` | 跳过千路直播测活并复用 TTL 内的本地 `spider.jar`/`e.xml`，约 10 秒刷新点播与去广告配置。 |
 | **强制刷新静态资产** | `tv-flow run --vod-only --force-refresh` | 忽略 12h TTL 强制重新下载并校验 `spider.jar` 与 `e.xml`。 |
 | **查看运行健康摘要** | `tv-flow status [--json]` | 输出最近一次运行状态、耗时、默认首页站点、频道数与 LAN/IPv6/WAN 三端地址。 |
-| **独立端到端验收** | `tv-flow verify [--strict] [--json]` | 校验三端 JSON 契约、`spider.jar` ZIP/DEX 纯 Java 结构与 MD5、Caddy LAN 服务及公网镜像 `okhttp` 可用性。 |
+| **独立端到端验收** | `tv-flow verify [--strict] [--json]` | 校验三端 JSON 契约、`spider.jar` ZIP/DEX 纯 Java 结构与 MD5、`.lkg` 快照、Caddy LAN、正规 HTTPS `20143` 证书链与 `/` 403 最小暴露，以及公网镜像 `okhttp` 可用性。 |
 
 ---
 
 ## 稳定性与架构原则
 
-1. **防写坏熔断器与全链路原子发布（Zero Broken Publish）**：
-   - `safety.min_mom_channels`（默认 15）、`safety.min_vod_sites`（默认 3）、`safety.min_alive_cms`（默认 1）：当外网瞬断或上游异常导致新测活结果低于阈值时，熔断器自动拦截写回，保留上一版健康文件不被空表覆写；
+1. **防写坏熔断器、`.lkg/` 快照与全链路原子发布（Zero Broken Publish）**：
+   - `safety.min_mom_channels`（默认 15）、`safety.min_vod_sites`（默认 3）、`safety.min_alive_cms`（默认 2）：当外网瞬断或上游异常导致新测活结果低于阈值时，熔断器自动拦截写回，保留上一版健康文件不被空表覆写；
+   - 健康轮次自动保存不可变快照至 `output/.lkg/`；即使主缓存被误删/截断且远端同时不可达，也自动从 `.lkg/` 恢复 `spider.jar`、`e.xml` 与三端配置；
    - 所有产物写入 `output/` 及同步到 `/vol1/1000/docker/caddy/site/tv/` 均走 `mkstemp + fsync + os.replace` 原子替换，杜绝电视读到半截 JSON。
-2. **结构级 JAR 校验与动态公网镜像自愈**：
+2. **结构级 JAR 校验与真实吞吐公网镜像自愈**：
    - `validate_spider_jar()` 真实解析 ZIP 完整性与 `classes.dex` 爬虫类表，拦截损坏包及含原生 `.so` 防盗锁的 JAR（`forbid_native_guard: true`），并将精选站点与 DEX 类表交叉校验，杜绝缺失类报错；
-   - 每次运行以电视真实 `okhttp/3.15` UA 并发测速 `vod.wan_mirrors`，自动切换至最快存活镜像写入公网 `box.json`。
-3. **两段式直播探针与二跳点播穿透探针**：
+   - 每次运行以电视真实 `okhttp/3.15` UA 并发拉取 `256KB` `spider.jar` 实测吞吐与 `PK` 魔数（规避慢速限流陷阱），从 3 路镜像（`githubproxy.cc` / `gh-proxy.org` / `cdn.gh-proxy.com`）自动择优写入公网 `box.json`。
+3. **两段式直播探针与零盲区点播穿透探针**：
    - 直播探针（`probers.probe_stream`）穿透校验 `.m3u8` 与首个 `.ts` 媒体分片非空可下载，含单任务总耗时硬上限；
-   - 点播探针（`probers.probe_vod_sites`）对爬虫执行 COS/OSS 内层 `domain` 二跳穿透（自动淘汰内层 500 假活站），对 CMS 执行多关键词真实搜剧与分片下载实测并按延迟排序；默认首页置顶 `苹果 • APP` 与 `非凡影视 (直连)`。
-4. **单点调度、验收门禁与滴答静默雷达**：
-   - 由本地 Dagu (`tv_flow_daily_probe`) 每日凌晨 04:00 唯一执行：`probe_and_generate`（带 `--notify-dida`）→ `verify_outputs`（门禁失败阻断推送）→ `push_to_git_remotes`（GitHub 强制走 `ssh.github.com:443` + `timeout 60` 防端口 22 卡死）；
+   - 点播探针（`probers.probe_vod_sites`）对爬虫执行真实 TLS 校验 + COS/OSS 内层 `domain`/`enabled` 二跳穿透 + `embedded_probe_urls` 硬编码域名测活（零未测活播放爬虫），对 6 路直连 CMS（非凡/光速/虎牙/金鹰/豪华/百度云）执行多关键词真实搜剧与分片下载实测并按延迟排序；默认首页置顶 `苹果 • APP` 与 `非凡影视 (直连)`。
+4. **正规 HTTPS 最小暴露、单点调度与滴答静默雷达**：
+   - 外网 IPv6 经 Caddy `20143` 端口提供正规 Let's Encrypt HTTPS（`https://fn.zongqir.com:20143/tv/box-ipv6.json`），仅放行 `/tv/*` 与 `/health`，关闭目录浏览，根目录与 `/reader/*` 显式返回 `403`；
+   - 由本地 Dagu (`tv_flow_daily_probe`) 每日凌晨 04:00 唯一执行：`probe_and_generate`（带 `--notify-dida`）→ `verify_outputs`（18 项门禁失败阻断推送）→ `push_to_git_remotes`（GitHub 强制走 `ssh.github.com:443` + `timeout 60` 防端口 22 卡死）；
    - 健康时静默更新滴答巡检雷达（`priority=0`，零打扰），异常或熔断时提权告警（`priority=3`）。
 
 ---
