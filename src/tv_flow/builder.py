@@ -4,6 +4,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from tv_flow.models import StreamItem, atomic_copy, atomic_write_text, count_m3u_channels
 
+LKG_DIR_NAME = ".lkg"
+
 
 def extract_curated_spiders(
     box_data: Optional[dict],
@@ -185,15 +187,29 @@ def publish_live_outputs(
     lan_epg_url: str,
     min_mom_channels: int = 15,
 ) -> Tuple[bool, str]:
-    """熔断保护写回直播 M3U：若新测活数低于阈值且旧版健康，拒绝覆盖防止空表污染。"""
+    """熔断保护写回直播 M3U：若新测活数低于阈值，优先保留旧版或从 .lkg 快照恢复。"""
     existing_mom = count_m3u_channels(mom_file)
-    if len(mom_results) < min_mom_channels and existing_mom >= min_mom_channels:
-        reason = (
-            f"live circuit-breaker tripped: new mom_channels={len(mom_results)} < {min_mom_channels}, "
-            f"preserved last-known-good ({existing_mom} channels)"
-        )
-        print(f"[CircuitBreaker] {reason}")
-        return False, reason
+    if len(mom_results) < min_mom_channels:
+        if existing_mom >= min_mom_channels:
+            reason = (
+                f"live circuit-breaker tripped: new mom_channels={len(mom_results)} < {min_mom_channels}, "
+                f"preserved last-known-good ({existing_mom} channels)"
+            )
+            print(f"[CircuitBreaker] {reason}")
+            return False, reason
+        lkg_mom = mom_file.parent / LKG_DIR_NAME / mom_file.name
+        lkg_pro = pro_file.parent / LKG_DIR_NAME / pro_file.name
+        lkg_cnt = count_m3u_channels(lkg_mom)
+        if lkg_cnt >= min_mom_channels:
+            atomic_copy(lkg_mom, mom_file)
+            if lkg_pro.exists():
+                atomic_copy(lkg_pro, pro_file)
+            reason = (
+                f"live circuit-breaker tripped: new mom_channels={len(mom_results)} < {min_mom_channels}, "
+                f"restored from .lkg snapshot ({lkg_cnt} channels)"
+            )
+            print(f"[CircuitBreaker] {reason}")
+            return False, reason
 
     mom_lines = [f'#EXTM3U name="Mom-Live-AutoHeal" x-tvg-url="{lan_epg_url}"']
     for it in mom_results:
@@ -219,7 +235,7 @@ def publish_box_outputs(
     min_alive_cms: int = 1,
     alive_cms_count: int = 0,
 ) -> Tuple[bool, str]:
-    """熔断保护原子写回三端 box JSON：结构校验不通过或 CMS 全灭时保留上一版健康输出。"""
+    """熔断保护原子写回三端 box JSON：结构校验不通过或 CMS 不足时保留上一版或从 .lkg 恢复。"""
     box_lan_file = output_dir / "box-lan.json"
     box_ipv6_file = output_dir / "box-ipv6.json"
     box_wan_file = output_dir / "box.json"
@@ -230,10 +246,20 @@ def publish_box_outputs(
         ok = False
         errs.append(f"alive_cms={alive_cms_count} < min_alive_cms={min_alive_cms}")
 
-    if not ok and _existing_box_is_healthy(box_lan_file, min_vod_sites=min_vod_sites):
-        reason = f"vod circuit-breaker tripped ({'; '.join(errs)}), preserved last-known-good box*.json"
-        print(f"[CircuitBreaker] {reason}")
-        return False, reason
+    if not ok:
+        if _existing_box_is_healthy(box_lan_file, min_vod_sites=min_vod_sites):
+            reason = f"vod circuit-breaker tripped ({'; '.join(errs)}), preserved last-known-good box*.json"
+            print(f"[CircuitBreaker] {reason}")
+            return False, reason
+        lkg_dir = output_dir / LKG_DIR_NAME
+        if _existing_box_is_healthy(lkg_dir / "box-lan.json", min_vod_sites=min_vod_sites):
+            for fname in ("box-lan.json", "box-ipv6.json", "box.json", vod_template):
+                src = lkg_dir / fname
+                if src.exists():
+                    atomic_copy(src, output_dir / fname)
+            reason = f"vod circuit-breaker tripped ({'; '.join(errs)}), restored box*.json from .lkg snapshot"
+            print(f"[CircuitBreaker] {reason}")
+            return False, reason
 
     for target_path, payload in (
         (box_lan_file, lan_box),
@@ -243,6 +269,37 @@ def publish_box_outputs(
     ):
         atomic_write_text(target_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return True, f"published {len(lan_box.get('sites', []))} vod sites"
+
+
+def save_lkg_snapshot(
+    output_dir: Path, spider_filename: str, mom_name: str, pro_name: str, vod_template: str
+) -> Tuple[bool, str]:
+    """仅在健康轮次落盘不可变 Last-Known-Good 快照到 output/.lkg/，防主文件损坏与远端双断。"""
+    try:
+        lkg_dir = output_dir / LKG_DIR_NAME
+        lkg_dir.mkdir(parents=True, exist_ok=True)
+        files = (
+            "box-lan.json",
+            "box-ipv6.json",
+            "box.json",
+            vod_template,
+            spider_filename,
+            "e.xml",
+            "qist_jsm.json",
+            mom_name,
+            pro_name,
+        )
+        saved = 0
+        for fname in files:
+            src = output_dir / fname
+            if src.exists():
+                atomic_copy(src, lkg_dir / fname)
+                saved += 1
+        print(f"[tv-flow] Saved immutable LKG snapshot ({saved} files): {lkg_dir}")
+        return True, f"saved {saved} files"
+    except Exception as e:
+        print(f"[Warn] Could not save LKG snapshot ({e})")
+        return False, str(e)
 
 
 def sync_to_caddy(output_dir: Path, caddy_dir: Path, spider_filename: str, mom_name: str, pro_name: str) -> Tuple[bool, str]:

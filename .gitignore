@@ -9,3 +9,4 @@ output/*.jar
 output/fan.txt
 output/e.xml
 output/qist_*.json
+output/.lkg/

@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import sys
@@ -5,22 +6,25 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from tv_flow.builder import (
+    LKG_DIR_NAME,
     build_box_config,
     extract_ad_rules,
     extract_curated_spiders,
     merge_and_prioritize_sites,
     publish_box_outputs,
     publish_live_outputs,
+    save_lkg_snapshot,
     validate_box_config,
 )
 from tv_flow.models import StreamItem, count_m3u_channels, parse_json_lenient, parse_m3u
-from tv_flow.net import validate_spider_jar
-from tv_flow.probers import extract_spider_probe_url, parse_inner_backend_url
+from tv_flow.net import sync_cached_asset, validate_spider_jar
+from tv_flow.probers import extract_spider_probe_url, is_inner_backend_disabled, parse_inner_backend_url
 
 
 def _make_fake_jar(classes, extra_files=None, pad_bytes=110_000) -> bytes:
@@ -106,6 +110,19 @@ class TestProbersHelpers(unittest.TestCase):
         )
         self.assertIsNone(extract_spider_probe_url({"ext": ""}))
 
+    def test_extract_spider_probe_url_uses_embedded_mapping_when_ext_empty(self):
+        mapping = {"csp_AnimeBashi": "https://dmbus.cc/", "csp_AppYQK": "https://yqk1.app/"}
+        self.assertEqual(
+            extract_spider_probe_url({"api": "csp_AnimeBashi", "ext": ""}, embedded_probe_urls=mapping),
+            "https://dmbus.cc/",
+        )
+        self.assertIsNone(extract_spider_probe_url({"api": "csp_Douban"}, embedded_probe_urls=mapping))
+
+    def test_is_inner_backend_disabled_detects_false_flag(self):
+        self.assertTrue(is_inner_backend_disabled('{"domain": "http://1.2.3.4", "enabled": false}'))
+        self.assertFalse(is_inner_backend_disabled('{"domain": "http://1.2.3.4", "enabled": true}'))
+        self.assertFalse(is_inner_backend_disabled("http://1.2.3.4"))
+
 
 class TestBuilderAndCircuitBreakers(unittest.TestCase):
     def test_extract_curated_spiders_crosschecks_dex_and_filters_junk(self):
@@ -189,6 +206,66 @@ class TestBuilderAndCircuitBreakers(unittest.TestCase):
             self.assertIn("circuit-breaker", reason)
             preserved = json.loads((out / "box-lan.json").read_text(encoding="utf-8"))
             self.assertEqual(len(preserved["sites"]), 3)
+
+    def test_lkg_snapshot_restores_box_when_primary_missing_and_breaker_trips(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            good_sites = [
+                {"key": "苹果", "name": "苹果", "type": 3, "api": "csp_AppDrama"},
+                {"key": "feifan", "name": "非凡", "type": 0, "api": "https://api.ffzyapi.com/"},
+                {"key": "huya", "name": "虎牙", "type": 0, "api": "https://www.huyaapi.com/"},
+            ]
+            good_box = build_box_config("http://lan/spider.jar;md5;abc", "", good_sites, "http://l", "http://p", "http://e", [], [], [])
+            ok1, _ = publish_box_outputs(good_box, good_box, good_box, out, "vod-config.json", min_vod_sites=3, min_alive_cms=2, alive_cms_count=2)
+            self.assertTrue(ok1)
+            saved, _ = save_lkg_snapshot(out, "spider.jar", "mom-live.m3u", "pro-live.m3u", "vod-config.json")
+            self.assertTrue(saved)
+
+            # Corrupt primary output/box-lan.json, then fail a new run -> must restore from .lkg!
+            (out / "box-lan.json").write_text("{corrupt", encoding="utf-8")
+            bad_box = build_box_config("http://lan/spider.jar;md5;abc", "", good_sites[:1], "http://l", "http://p", "http://e", [], [], [])
+            ok2, reason = publish_box_outputs(bad_box, bad_box, bad_box, out, "vod-config.json", min_vod_sites=3, min_alive_cms=2, alive_cms_count=0)
+            self.assertFalse(ok2)
+            self.assertIn(".lkg", reason)
+            restored = json.loads((out / "box-lan.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(restored["sites"]), 3)
+
+    def test_sync_cached_asset_restores_corrupt_jar_from_lkg_when_remote_down(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            dest = out / "spider.jar"
+            lkg_jar = out / LKG_DIR_NAME / "spider.jar"
+            lkg_jar.parent.mkdir(parents=True, exist_ok=True)
+            valid_jar = _make_fake_jar(["Douban", "AppDrama"])
+            lkg_jar.write_bytes(valid_jar)
+            dest.write_bytes(b"corrupt_truncated_bytes")
+
+            with patch("tv_flow.net.fetch_bytes_with_fallback", new=AsyncMock(return_value=None)):
+                data, state = asyncio.run(
+                    sync_cached_asset(
+                        session=None,  # type: ignore[arg-type]
+                        url="https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar",
+                        dest_path=dest,
+                        label="spider.jar",
+                        force_refresh=True,
+                        validator=lambda b: validate_spider_jar(b, forbid_native_guard=True)[0],
+                        min_bytes=100_000,
+                        lkg_path=lkg_jar,
+                    )
+                )
+            self.assertEqual(state, "lkg_restored")
+            self.assertEqual(data, valid_jar)
+            self.assertEqual(dest.read_bytes(), valid_jar)
+
+    def test_six_cms_sites_ranked_feifan_second_then_fastest_first(self):
+        spiders = [{"key": "苹果", "name": "苹果", "type": 3, "api": "csp_AppDrama"}]
+        cms = [
+            {"key": k, "name": k, "type": 0, "api": f"https://{k}"}
+            for k in ("feifan", "guangsu", "huya", "jinying", "haohua", "baidu")
+        ]
+        lat = {"feifan": 2300.0, "guangsu": 2400.0, "huya": 1900.0, "jinying": 3400.0, "haohua": 4700.0, "baidu": 7200.0}
+        ordered = merge_and_prioritize_sites(spiders, cms, cms_latencies=lat)
+        self.assertEqual([s["key"] for s in ordered], ["苹果", "feifan", "huya", "guangsu", "jinying", "haohua", "baidu"])
 
 
 if __name__ == "__main__":

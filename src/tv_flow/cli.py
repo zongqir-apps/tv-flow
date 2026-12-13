@@ -18,7 +18,7 @@ def _print_status_human(snap: dict) -> None:
     print(f"last run       : {snap['generated_at']} (age={snap['age_hours']}h)")
     print(f"VOD sites      : {snap['vod_sites_count']} (default home: {snap['default_home_site']})")
     print(f"Live channels  : mom={snap['mom_live_channels']}, pro={snap['pro_live_streams']}")
-    print(f"Caches         : spider={snap['spider_cached']}, caddy_synced={snap['caddy_synced']}")
+    print(f"Caches         : spider={snap['spider_cached']}, lkg_ready={snap['lkg_ready']}, caddy_synced={snap['caddy_synced']}")
     eps = snap["endpoints"]
     print(f"  LAN  : {eps['lan']}")
     print(f"  IPv6 : {eps['ipv6']}")

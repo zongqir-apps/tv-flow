@@ -10,12 +10,14 @@ import aiohttp
 import yaml
 
 from tv_flow.builder import (
+    LKG_DIR_NAME,
     build_box_config,
     extract_ad_rules,
     extract_curated_spiders,
     merge_and_prioritize_sites,
     publish_box_outputs,
     publish_live_outputs,
+    save_lkg_snapshot,
     sync_to_caddy,
 )
 from tv_flow.models import StreamItem, atomic_write_text, count_m3u_channels, parse_json_lenient, parse_m3u
@@ -86,14 +88,16 @@ class TvFlowEngine:
         upstream_box_url = vod_cfg.get("upstream_box_url", "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json")
         upstream_rules_url = vod_cfg.get("upstream_rules_url", "https://raw.githubusercontent.com/qist/tvbox/master/jsm.json")
         curated_spider_apis = vod_cfg.get("curated_spider_apis", [])
+        embedded_probe_urls = vod_cfg.get("embedded_probe_urls", {})
         probe_keywords = tuple(vod_cfg.get("probe_keywords", ["庆余年", "我是刑警"]))
         epg_raw_url = vod_cfg.get("epg_url", "https://raw.githubusercontent.com/fanmingming/live/main/e.xml")
         lan_base = vod_cfg.get("lan_base_url", "http://192.168.0.116:20180/tv").rstrip("/")
-        ipv6_base = vod_cfg.get("ipv6_base_url", "http://fn.zongqir.com:20180/tv").rstrip("/")
+        ipv6_base = vod_cfg.get("ipv6_base_url", "https://fn.zongqir.com:20143/tv").rstrip("/")
         github_repo = vod_cfg.get("github_repo", "zongqir-apps/tv-flow")
         wallpaper_url = vod_cfg.get("wallpaper_url", "")
         configured_cms_sites = vod_cfg.get("sites", [])
 
+        lkg_dir = output_dir / LKG_DIR_NAME
         spider_file = output_dir / spider_filename
         epg_file = output_dir / "e.xml"
         upstream_box_file = output_dir / "qist_jsm.json"
@@ -106,11 +110,11 @@ class TvFlowEngine:
         mom_file = output_dir / mom_name
         pro_file = output_dir / pro_name
 
-        # 0. 动态测速选出当前 okhttp/3.15 最快的公网 GitHub 镜像
+        # 0. 动态测速选出当前 okhttp/3.15 真实 JAR 吞吐最快的公网 GitHub 镜像
         direct_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
         async with aiohttp.ClientSession(connector=direct_connector, trust_env=False) as mirror_session:
             active_wan_mirror, mirror_probe_table = await select_best_wan_mirror(
-                mirror_session, wan_mirrors, upstream_box_url
+                mirror_session, wan_mirrors, spider_raw_url
             )
         ordered_mirrors = [active_wan_mirror] + [m for m in wan_mirrors if (m if m.endswith("/") else f"{m}/") != active_wan_mirror]
 
@@ -123,7 +127,7 @@ class TvFlowEngine:
             return ok
 
         fetch_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
-        async with aiohttp.ClientSession(connector=fetch_connector, trust_env=True) as fetch_session:
+        async with aiohttp.ClientSession(connector=fetch_connector, trust_env=False) as fetch_session:
             if not vod_only:
                 print("[tv-flow] Starting upstream harvesting...")
                 for src in self.config.get("upstreams", []):
@@ -147,6 +151,7 @@ class TvFlowEngine:
                     force_refresh=force_refresh,
                     validator=_validate_jar,
                     min_bytes=100_000,
+                    lkg_path=lkg_dir / spider_filename,
                 ),
                 sync_cached_asset(
                     fetch_session,
@@ -158,6 +163,7 @@ class TvFlowEngine:
                     force_refresh=force_refresh,
                     validator=validate_epg_xml,
                     min_bytes=10_000,
+                    lkg_path=lkg_dir / "e.xml",
                 ),
                 sync_cached_asset(
                     fetch_session,
@@ -169,6 +175,7 @@ class TvFlowEngine:
                     force_refresh=True,
                     validator=validate_json_bytes,
                     min_bytes=1_000,
+                    lkg_path=lkg_dir / upstream_box_file.name,
                 ),
             ]
             if upstream_rules_url != upstream_box_url:
@@ -183,6 +190,7 @@ class TvFlowEngine:
                         force_refresh=True,
                         validator=validate_json_bytes,
                         min_bytes=1_000,
+                        lkg_path=lkg_dir / upstream_rules_file.name,
                     )
                 )
 
@@ -229,9 +237,14 @@ class TvFlowEngine:
             print("[tv-flow] Starting end-to-end VOD spider & CMS probing (okhttp UA, no proxy)...")
 
         candidate_sites = merge_and_prioritize_sites(curated_spiders, configured_cms_sites)
-        probe_connector = aiohttp.TCPConnector(limit=concurrency, ssl=False, resolver=create_resolver())
+        probe_connector = aiohttp.TCPConnector(limit=concurrency, resolver=create_resolver())
         async with aiohttp.ClientSession(connector=probe_connector, trust_env=False) as probe_session:
-            vod_probe_task = probe_vod_sites(probe_session, candidate_sites, keywords=probe_keywords)
+            vod_probe_task = probe_vod_sites(
+                probe_session,
+                candidate_sites,
+                keywords=probe_keywords,
+                embedded_probe_urls=embedded_probe_urls,
+            )
             if not vod_only:
                 sem = asyncio.Semaphore(concurrency)
 
@@ -359,6 +372,10 @@ class TvFlowEngine:
         elif reasons:
             status = "degraded"
 
+        lkg_saved = False
+        if status == "healthy" and vod_ok and spider_bytes:
+            lkg_saved, _ = save_lkg_snapshot(output_dir, spider_filename, mom_name, pro_name, vod_template)
+
         # 5. 原子落盘 health.json 并原子同步到 Caddy
         now_dt = datetime.now(timezone.utc).astimezone()
         health_report: Dict[str, Any] = {
@@ -368,11 +385,14 @@ class TvFlowEngine:
             "generated_at_epoch": round(time.time(), 2),
             "duration_sec": round(time.time() - t_start, 2),
             "circuit_breaker_tripped": circuit_breaker_tripped,
+            "lkg_snapshot_saved": lkg_saved,
             "reasons": reasons,
             "vod": {
                 "total_sites": len(all_sites),
                 "default_home_site": all_sites[0]["name"] if all_sites else "",
                 "alive_spiders_count": vod_stats["alive_spiders_count"],
+                "probed_spiders_count": vod_stats["probed_spiders_count"],
+                "unprobed_spiders": vod_stats["unprobed_spiders"],
                 "failed_spiders": vod_stats["failed_spiders"],
                 "alive_cms": vod_stats["alive_cms"],
                 "failed_cms": vod_stats["failed_cms"],

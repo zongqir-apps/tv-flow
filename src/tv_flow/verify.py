@@ -6,10 +6,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import aiohttp
 
-from tv_flow.builder import validate_box_config
+from tv_flow.builder import LKG_DIR_NAME, validate_box_config
 from tv_flow.models import count_m3u_channels
 from tv_flow.net import CADDY_TV_DIR, TVBOX_HEADERS, create_resolver, validate_spider_jar
 
@@ -32,7 +33,7 @@ def build_status_snapshot(config: dict, output_dir: Path) -> Dict[str, Any]:
     vod_cfg = config.get("vod", {})
     out_cfg = config.get("output", {})
     lan_base = vod_cfg.get("lan_base_url", "http://192.168.0.116:20180/tv").rstrip("/")
-    ipv6_base = vod_cfg.get("ipv6_base_url", "http://fn.zongqir.com:20180/tv").rstrip("/")
+    ipv6_base = vod_cfg.get("ipv6_base_url", "https://fn.zongqir.com:20143/tv").rstrip("/")
     github_repo = vod_cfg.get("github_repo", "zongqir-apps/tv-flow")
     spider_filename = vod_cfg.get("spider_filename", "spider.jar")
 
@@ -67,6 +68,7 @@ def build_status_snapshot(config: dict, output_dir: Path) -> Dict[str, Any]:
         "mom_live_channels": count_m3u_channels(mom_file),
         "pro_live_streams": count_m3u_channels(pro_file),
         "spider_cached": spider_file.exists(),
+        "lkg_ready": (output_dir / LKG_DIR_NAME / spider_filename).exists() and (output_dir / LKG_DIR_NAME / "box-lan.json").exists(),
         "caddy_synced": (CADDY_TV_DIR / "box.json").exists() and (CADDY_TV_DIR / spider_filename).exists(),
         "endpoints": {
             "lan": f"{lan_base}/box.json",
@@ -77,20 +79,22 @@ def build_status_snapshot(config: dict, output_dir: Path) -> Dict[str, Any]:
     }
 
 
-async def _http_check_ok(session: aiohttp.ClientSession, url: str, timeout_sec: float = 6.0) -> Tuple[bool, int, float]:
+async def _http_check_status(
+    session: aiohttp.ClientSession, url: str, expected_status: int = 200, timeout_sec: float = 6.0
+) -> Tuple[bool, int, float, str]:
     t0 = time.time()
     try:
         async with session.get(
             url, headers=TVBOX_HEADERS, timeout=aiohttp.ClientTimeout(total=timeout_sec), allow_redirects=True
         ) as resp:
             await resp.content.read(256)
-            return resp.status == 200, resp.status, round((time.time() - t0) * 1000, 1)
-    except Exception:
-        return False, 0, round((time.time() - t0) * 1000, 1)
+            return resp.status == expected_status, resp.status, round((time.time() - t0) * 1000, 1), ""
+    except Exception as e:
+        return False, 0, round((time.time() - t0) * 1000, 1), type(e).__name__
 
 
 async def run_verify(config: dict, output_dir: Path, strict: bool = False) -> Tuple[bool, Dict[str, Any]]:
-    """独立验收全部本地产物、spider.jar 结构/MD5、Caddy LAN 服务与公网 okhttp 镜像可用性。"""
+    """独立验收全部本地产物、spider.jar 结构/MD5、.lkg 快照、Caddy LAN/HTTPS 证书锁死与公网镜像。"""
     safety = config.get("safety", {})
     min_mom = int(safety.get("min_mom_channels", 15))
     min_vod = int(safety.get("min_vod_sites", 3))
@@ -100,9 +104,11 @@ async def run_verify(config: dict, output_dir: Path, strict: bool = False) -> Tu
     vod_cfg = config.get("vod", {})
     out_cfg = config.get("output", {})
     lan_base = vod_cfg.get("lan_base_url", "http://192.168.0.116:20180/tv").rstrip("/")
+    ipv6_base = vod_cfg.get("ipv6_base_url", "https://fn.zongqir.com:20143/tv").rstrip("/")
     spider_filename = vod_cfg.get("spider_filename", "spider.jar")
     mom_file = output_dir / out_cfg.get("mom_file", "mom-live.m3u")
     spider_file = output_dir / spider_filename
+    lkg_dir = output_dir / LKG_DIR_NAME
 
     checks: List[Dict[str, Any]] = []
 
@@ -145,7 +151,10 @@ async def run_verify(config: dict, output_dir: Path, strict: bool = False) -> Tu
     mom_cnt = count_m3u_channels(mom_file)
     add_check("live:mom_channels", mom_cnt >= min_mom, f"{mom_cnt} channels (min={min_mom})")
 
-    # 4. health.json 新鲜度与熔断状态校验
+    # 4. .lkg 不可变自愈快照 + health.json 新鲜度与熔断状态校验
+    lkg_ready = (lkg_dir / spider_filename).exists() and (lkg_dir / "box-lan.json").exists()
+    add_check("lkg:snapshot", lkg_ready, f"{lkg_dir}" if lkg_ready else "missing .lkg snapshot", critical=False)
+
     health = load_health_report(output_dir)
     if health and "generated_at_epoch" in health:
         age_h = (time.time() - float(health["generated_at_epoch"])) / 3600.0
@@ -165,15 +174,35 @@ async def run_verify(config: dict, output_dir: Path, strict: bool = False) -> Tu
             f"{lan_base}/e.xml",
             f"{lan_base}/live.m3u",
         ]
-        lan_results = await asyncio.gather(*(_http_check_ok(session, u, timeout_sec=4.0) for u in lan_targets))
-        for u, (ok, code, ms) in zip(lan_targets, lan_results):
-            add_check(f"caddy:{u.rsplit('/', 1)[-1]}", ok, f"HTTP {code} ({ms}ms)")
+        lan_results = await asyncio.gather(*(_http_check_status(session, u, 200, timeout_sec=4.0) for u in lan_targets))
+        for u, (ok, code, ms, err) in zip(lan_targets, lan_results):
+            note = f"HTTP {code} ({ms}ms)" if not err else f"{err} ({ms}ms)"
+            add_check(f"caddy:{u.rsplit('/', 1)[-1]}", ok, note)
 
         if wan_box_data:
             wan_spider_url = str(wan_box_data.get("spider", "")).split(";md5;")[0]
             if wan_spider_url.startswith("http"):
-                ok, code, ms = await _http_check_ok(session, wan_spider_url, timeout_sec=8.0)
-                add_check("wan:spider_mirror", ok, f"HTTP {code} ({ms}ms) -> {wan_spider_url[:65]}", critical=False)
+                ok, code, ms, err = await _http_check_status(session, wan_spider_url, 200, timeout_sec=8.0)
+                note = f"HTTP {code} ({ms}ms) -> {wan_spider_url[:65]}" if not err else f"{err} ({ms}ms)"
+                add_check("wan:spider_mirror", ok, note, critical=False)
+
+    # 6. 正规 TLS 证书链校验：IPv6/HTTPS 入口 (启用真实证书校验，不使用 ssl=False) + 根目录 403 最小暴露审计
+    if ipv6_base.startswith("https://"):
+        parsed = urlparse(ipv6_base)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        tls_conn = aiohttp.TCPConnector(limit=6, resolver=create_resolver())
+        async with aiohttp.ClientSession(connector=tls_conn, trust_env=False) as tls_session:
+            https_checks = [
+                ("https:box-ipv6.json", f"{ipv6_base}/box-ipv6.json", 200),
+                (f"https:{spider_filename}", f"{ipv6_base}/{spider_filename}", 200),
+                ("https:lockdown_root", f"{origin}/", 403),
+            ]
+            tls_results = await asyncio.gather(
+                *(_http_check_status(tls_session, url, expected, timeout_sec=6.0) for _, url, expected in https_checks)
+            )
+            for (cname, _, expected), (ok, code, ms, err) in zip(https_checks, tls_results):
+                note = f"TLS verified HTTP {code} (expect {expected}, {ms}ms)" if not err else f"TLS/HTTP err: {err} ({ms}ms)"
+                add_check(cname, ok, note)
 
     failed_critical = [c for c in checks if not c["ok"] and c["critical"]]
     failed_any = [c for c in checks if not c["ok"]]

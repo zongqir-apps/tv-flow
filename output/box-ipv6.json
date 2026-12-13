@@ -1,5 +1,5 @@
 {
-  "spider": "http://fn.zongqir.com:20180/tv/spider.jar;md5;8ff7932639139ed592c55aacec6b5bc0",
+  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;8ff7932639139ed592c55aacec6b5bc0",
   "sites": [
     {
       "key": "苹果",
@@ -31,10 +31,37 @@
       "filterable": 1
     },
     {
+      "key": "jinying",
+      "name": "金鹰影视 (直连)",
+      "type": 0,
+      "api": "https://jyzyapi.com/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
+      "type": 0,
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
       "key": "guangsu",
       "name": "光速影视 (直连)",
       "type": 0,
       "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "baidu",
+      "name": "百度云资源 (直连)",
+      "type": 0,
+      "api": "https://api.apibdzy.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -235,12 +262,6 @@
       "api": "csp_AnimeXifan"
     },
     {
-      "key": "巴士动漫",
-      "name": "巴士 • 动漫",
-      "type": 3,
-      "api": "csp_AnimeBashi"
-    },
-    {
       "key": "吉里动漫",
       "name": "吉里 • 动漫",
       "type": 3,
@@ -251,12 +272,6 @@
       "name": "花子 • 动漫",
       "type": 3,
       "api": "csp_AnimeHuazi"
-    },
-    {
-      "key": "漫国动漫",
-      "name": "漫国 • 动漫",
-      "type": 3,
-      "api": "csp_AnimeGHG"
     },
     {
       "key": "douban",
@@ -272,17 +287,17 @@
     {
       "name": "长辈精选 (央卫高清)",
       "type": 0,
-      "url": "http://fn.zongqir.com:20180/tv/live.m3u",
+      "url": "https://fn.zongqir.com:20143/tv/live.m3u",
       "playerType": 1,
-      "epg": "http://fn.zongqir.com:20180/tv/e.xml",
+      "epg": "https://fn.zongqir.com:20143/tv/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     },
     {
       "name": "资深全量 (多路备用)",
       "type": 0,
-      "url": "http://fn.zongqir.com:20180/tv/pro.m3u",
+      "url": "https://fn.zongqir.com:20143/tv/pro.m3u",
       "playerType": 1,
-      "epg": "http://fn.zongqir.com:20180/tv/e.xml",
+      "epg": "https://fn.zongqir.com:20143/tv/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     }
   ],

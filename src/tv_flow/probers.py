@@ -15,7 +15,7 @@ from tv_flow.net import DEFAULT_HEADERS, TVBOX_HEADERS
 async def _probe_stream_inner(session: aiohttp.ClientSession, item: StreamItem, timeout_sec: float) -> bool:
     start_time = time.time()
     timeout = aiohttp.ClientTimeout(total=timeout_sec)
-    async with session.get(item.url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True) as resp:
+    async with session.get(item.url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as resp:
         if resp.status != 200:
             return False
         chunk = await resp.content.read(32768)
@@ -28,7 +28,7 @@ async def _probe_stream_inner(session: aiohttp.ClientSession, item: StreamItem, 
             return False
 
     if ".m3u8" in seg_url.lower().split("?")[0]:
-        async with session.get(seg_url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True) as sub_resp:
+        async with session.get(seg_url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as sub_resp:
             if sub_resp.status != 200:
                 return False
             sub_text = (await sub_resp.content.read(32768)).decode("utf-8", errors="ignore")
@@ -36,7 +36,7 @@ async def _probe_stream_inner(session: aiohttp.ClientSession, item: StreamItem, 
             if not seg_url:
                 return False
 
-    async with session.get(seg_url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True) as seg_resp:
+    async with session.get(seg_url, headers=DEFAULT_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as seg_resp:
         if seg_resp.status not in (200, 206):
             return False
         seg_bytes = await seg_resp.content.read(2048)
@@ -65,7 +65,9 @@ async def probe_stream(session: aiohttp.ClientSession, item: StreamItem, timeout
         return False
 
 
-def extract_spider_probe_url(site: dict) -> Optional[str]:
+def extract_spider_probe_url(
+    site: dict, embedded_probe_urls: Optional[Dict[str, str]] = None
+) -> Optional[str]:
     ext = site.get("ext")
     if isinstance(ext, dict):
         for k in ("site", "url", "host"):
@@ -74,7 +76,24 @@ def extract_spider_probe_url(site: dict) -> Optional[str]:
                 return val
     elif isinstance(ext, str) and ext.startswith("http"):
         return ext
+    if embedded_probe_urls:
+        api = str(site.get("api", ""))
+        mapped = embedded_probe_urls.get(api)
+        if isinstance(mapped, str) and mapped.startswith("http"):
+            return mapped
     return None
+
+
+def is_inner_backend_disabled(raw_text: str) -> bool:
+    raw = raw_text.strip()
+    if raw.startswith("{"):
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and parsed.get("enabled") is False:
+                return True
+        except Exception:
+            return False
+    return False
 
 
 def parse_inner_backend_url(raw_text: str) -> Optional[str]:
@@ -85,9 +104,11 @@ def parse_inner_backend_url(raw_text: str) -> Optional[str]:
     if raw.startswith("{"):
         try:
             parsed = json.loads(raw)
-            dom = parsed.get("domain") if isinstance(parsed, dict) else None
-            if isinstance(dom, str) and dom.startswith("http"):
-                return dom.strip()
+            if isinstance(parsed, dict):
+                for key in ("domain", "url", "host", "site", "api"):
+                    dom = parsed.get(key)
+                    if isinstance(dom, str) and dom.startswith("http"):
+                        return dom.strip()
         except Exception:
             return None
     return None
@@ -96,7 +117,7 @@ def parse_inner_backend_url(raw_text: str) -> Optional[str]:
 async def probe_spider_backend(
     session: aiohttp.ClientSession, probe_url: str, timeout_sec: float = 4.5
 ) -> Tuple[bool, float, str]:
-    """穿透 COS/OSS 外壳配置（如返回内层 domain/URL），实测真实后台服务是否存活。"""
+    """穿透 COS/OSS 外壳配置（含 enabled 开关与内层 domain/URL），实测真实后台服务是否存活。"""
     t0 = time.time()
     timeout = aiohttp.ClientTimeout(total=timeout_sec)
     try:
@@ -104,6 +125,11 @@ async def probe_spider_backend(
             if resp.status >= 500:
                 return False, round((time.time() - t0) * 1000, 1), f"HTTP {resp.status}"
             raw = (await resp.content.read(1024)).decode("utf-8", errors="ignore")
+
+        if is_inner_backend_disabled(raw):
+            return False, round((time.time() - t0) * 1000, 1), "disabled in remote config"
+        if "<title>404 not found</title>" in raw.lower():
+            return False, round((time.time() - t0) * 1000, 1), "CDN 404 tombstone"
 
         inner_url = parse_inner_backend_url(raw)
         if inner_url:
@@ -143,7 +169,7 @@ async def _probe_cms_keyword(
     if not m3u8:
         return False, "no m3u8 in detail"
 
-    async with session.get(m3u8, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as rm:
+    async with session.get(m3u8, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as rm:
         if rm.status != 200:
             return False, f"m3u8 HTTP {rm.status}"
         m3u_txt = (await rm.content.read(32768)).decode("utf-8", errors="ignore")
@@ -153,14 +179,14 @@ async def _probe_cms_keyword(
         return False, "no segment in m3u8"
 
     if ".m3u8" in seg.lower().split("?")[0]:
-        async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as r2:
+        async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as r2:
             if r2.status != 200:
                 return False, f"sub-m3u8 HTTP {r2.status}"
             seg = extract_first_media_url((await r2.content.read(32768)).decode("utf-8", errors="ignore"), str(r2.url))
             if not seg:
                 return False, "no segment in sub-m3u8"
 
-    async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True) as rs:
+    async with session.get(seg, headers=TVBOX_HEADERS, timeout=timeout, allow_redirects=True, ssl=False) as rs:
         if rs.status not in (200, 206):
             return False, f"seg HTTP {rs.status}"
         seg_bytes = await rs.content.read(1024)
@@ -207,17 +233,18 @@ async def probe_vod_sites(
     sites: List[dict],
     keywords: Sequence[str] = ("庆余年", "我是刑警"),
     timeout_sec: float = 6.0,
+    embedded_probe_urls: Optional[Dict[str, str]] = None,
 ) -> Tuple[List[dict], Dict[str, Any]]:
-    """无代理 + okhttp UA 并发实测爬虫二跳后端与 CMS 全链路搜播，返回存活站与健康明细。"""
+    """无代理 + okhttp UA 并发实测爬虫二跳/硬编码后端与 CMS 全链路搜播，返回存活站与健康明细。"""
     async def check_site(site: dict) -> Tuple[dict, bool, float, str]:
         if site.get("type") == 0:
             ok, ms, detail = await probe_cms_site(session, site, keywords=keywords, timeout_sec=timeout_sec)
             print(f"  [{'vod-ok' if ok else 'vod-fail'}]   {site['name']} ({ms}ms, {detail})")
             return site, ok, ms, detail
 
-        probe_url = extract_spider_probe_url(site)
+        probe_url = extract_spider_probe_url(site, embedded_probe_urls=embedded_probe_urls)
         if not probe_url:
-            return site, True, 0.0, "embedded"
+            return site, True, 0.0, "embedded_exempt"
 
         ok, ms, detail = await probe_spider_backend(session, probe_url)
         print(f"  [{'spider-ok' if ok else 'spider-fail'}] {site['name']} ({ms}ms, {detail})")
@@ -227,12 +254,19 @@ async def probe_vod_sites(
     alive_sites: List[dict] = []
     cms_latencies: Dict[str, float] = {}
     alive_spiders: List[str] = []
+    probed_spiders_count = 0
+    unprobed_spiders: List[str] = []
     failed_spiders: List[Dict[str, str]] = []
     alive_cms: List[Dict[str, Any]] = []
     failed_cms: List[Dict[str, str]] = []
 
     for site, ok, ms, detail in results:
         is_cms = site.get("type") == 0
+        if not is_cms:
+            if detail == "embedded_exempt":
+                unprobed_spiders.append(str(site.get("api", site.get("name"))))
+            else:
+                probed_spiders_count += 1
         if ok:
             alive_sites.append(site)
             if is_cms:
@@ -249,6 +283,8 @@ async def probe_vod_sites(
 
     stats: Dict[str, Any] = {
         "alive_spiders_count": len(alive_spiders),
+        "probed_spiders_count": probed_spiders_count,
+        "unprobed_spiders": unprobed_spiders,
         "failed_spiders": failed_spiders,
         "alive_cms": alive_cms,
         "failed_cms": failed_cms,

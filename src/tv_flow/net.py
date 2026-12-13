@@ -14,10 +14,9 @@ from tv_flow.models import atomic_write_bytes
 
 GITHUB_RAW_PREFIX = "https://raw.githubusercontent.com/"
 DEFAULT_WAN_MIRRORS = (
+    "https://githubproxy.cc/",
     "https://gh-proxy.org/",
-    "https://ghproxy.net/",
-    "https://gh-proxy.com/",
-    "https://ghfast.top/",
+    "https://cdn.gh-proxy.com/",
 )
 CADDY_TV_DIR = Path("/vol1/1000/docker/caddy/site/tv")
 DEFAULT_HEADERS = {
@@ -88,10 +87,12 @@ async def select_best_wan_mirror(
     session: aiohttp.ClientSession,
     mirrors: Sequence[str],
     probe_raw_url: str,
-    timeout_sec: float = 5.0,
+    timeout_sec: float = 6.0,
+    sample_bytes: int = 262_144,
 ) -> Tuple[str, List[Dict[str, Any]]]:
-    """用电视真实 okhttp/3.15 UA 并发测速各 GitHub 加速镜像，自动选出最快存活镜像。"""
+    """用电视真实 okhttp/3.15 UA 并发测速各 GitHub 加速镜像真实吞吐（默认拉取 256KB 防慢速限流陷阱）。"""
     candidates = [m if m.endswith("/") else f"{m}/" for m in (mirrors or DEFAULT_WAN_MIRRORS)]
+    expect_zip = probe_raw_url.lower().endswith((".jar", ".zip"))
 
     async def probe_one(prefix: str) -> Dict[str, Any]:
         target = f"{prefix}{probe_raw_url}"
@@ -103,20 +104,32 @@ async def select_best_wan_mirror(
                 timeout=aiohttp.ClientTimeout(total=timeout_sec),
                 allow_redirects=True,
             ) as resp:
-                head = await resp.content.read(256)
+                buf = bytearray()
+                async for chunk in resp.content.iter_chunked(32768):
+                    buf.extend(chunk)
+                    if len(buf) >= sample_bytes:
+                        break
                 ms = round((time.time() - t0) * 1000, 1)
-                ok = resp.status == 200 and b"{" in head
-                return {"mirror": prefix, "ok": ok, "status": resp.status, "latency_ms": ms}
+                head = bytes(buf[:16])
+                valid_magic = head.startswith(b"PK") if expect_zip else (b"{" in bytes(buf[:256]))
+                ok = resp.status == 200 and valid_magic and len(buf) >= (65536 if expect_zip else 256)
+                return {
+                    "mirror": prefix,
+                    "ok": ok,
+                    "status": resp.status,
+                    "bytes": len(buf),
+                    "latency_ms": ms,
+                }
         except Exception as e:
             ms = round((time.time() - t0) * 1000, 1)
-            return {"mirror": prefix, "ok": False, "status": 0, "latency_ms": ms, "error": type(e).__name__}
+            return {"mirror": prefix, "ok": False, "status": 0, "bytes": 0, "latency_ms": ms, "error": type(e).__name__}
 
     results = list(await asyncio.gather(*(probe_one(m) for m in candidates)))
     alive = [r for r in results if r["ok"]]
     if alive:
         alive.sort(key=lambda x: x["latency_ms"])
         best = alive[0]["mirror"]
-        print(f"[tv-flow] Selected WAN mirror (okhttp UA): {best} ({alive[0]['latency_ms']}ms)")
+        print(f"[tv-flow] Selected WAN mirror (okhttp UA, {alive[0]['bytes']}B): {best} ({alive[0]['latency_ms']}ms)")
         return best, results
 
     fallback = candidates[0]
@@ -162,8 +175,9 @@ async def sync_cached_asset(
     force_refresh: bool = False,
     validator: Optional[Callable[[bytes], bool]] = None,
     min_bytes: int = 1024,
+    lkg_path: Optional[Path] = None,
 ) -> Tuple[Optional[bytes], str]:
-    """下载并原子缓存静态依赖；支持 TTL 跳过重复下载、自定义结构校验与离线回退旧缓存。"""
+    """下载并原子缓存静态依赖；支持 TTL 跳过重复下载、结构校验、旧缓存回退及 .lkg 快照自愈恢复。"""
     def _check(buf: Optional[bytes]) -> bool:
         if not buf or len(buf) < min_bytes:
             return False
@@ -189,5 +203,12 @@ async def sync_cached_asset(
             print(f"[Warn] Failed to refresh {label}, reusing cached {dest_path}")
             return existing, "cache_fallback"
 
-    print(f"[Warn] Failed to fetch {label} and no valid local cache exists.")
+    if lkg_path is not None and lkg_path.exists():
+        lkg_bytes = lkg_path.read_bytes()
+        if _check(lkg_bytes):
+            atomic_write_bytes(dest_path, lkg_bytes)
+            print(f"[tv-flow] Restored {label} from immutable LKG snapshot: {lkg_path}")
+            return lkg_bytes, "lkg_restored"
+
+    print(f"[Warn] Failed to fetch {label} and no valid local/LKG cache exists.")
     return None, "failed"
