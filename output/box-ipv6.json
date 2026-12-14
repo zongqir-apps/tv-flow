@@ -1,5 +1,5 @@
 {
-  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;2656d2c42dbc2c3a6e0fa432b688375c",
+  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;aa4bef14eaa44d7877930a9be347ccd1",
   "sites": [
     {
       "key": "苹果",
@@ -31,10 +31,10 @@
       "filterable": 1
     },
     {
-      "key": "guangsu",
-      "name": "光速影视 (直连)",
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
       "type": 0,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -49,28 +49,28 @@
       "filterable": 1
     },
     {
-      "key": "baidu",
-      "name": "百度云资源 (直连)",
-      "type": 0,
-      "api": "https://api.apibdzy.com/api.php/provide/vod/at/xml/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
-      "key": "huya",
-      "name": "虎牙影视 (直连)",
-      "type": 0,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "haohua",
       "name": "豪华影视 (直连)",
       "type": 0,
       "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
+      "type": 0,
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "baidu",
+      "name": "百度云资源 (直连)",
+      "type": 0,
+      "api": "https://api.apibdzy.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -260,6 +260,12 @@
       "name": "稀饭 • 动漫",
       "type": 3,
       "api": "csp_AnimeXifan"
+    },
+    {
+      "key": "吉里动漫",
+      "name": "吉里 • 动漫",
+      "type": 3,
+      "api": "csp_AnimeGiri"
     },
     {
       "key": "花子动漫",
