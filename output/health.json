@@ -1,9 +1,9 @@
 {
   "status": "healthy",
   "mode": "full",
-  "generated_at": "2026-12-15T04:00:59+08:00",
-  "generated_at_epoch": 1797278459.83,
-  "duration_sec": 57.33,
+  "generated_at": "2026-12-16T04:01:06+08:00",
+  "generated_at_epoch": 1797364866.35,
+  "duration_sec": 60.02,
   "circuit_breaker_tripped": false,
   "lkg_snapshot_saved": true,
   "reasons": [],
@@ -41,44 +41,44 @@
       {
         "key": "feifan",
         "name": "非凡影视 (直连)",
-        "latency_ms": 2580.2,
+        "latency_ms": 1924.6,
         "detail": "hit=庆余年第二季粤语 seg=200"
       },
       {
         "key": "guangsu",
         "name": "光速影视 (直连)",
-        "latency_ms": 3368.8,
+        "latency_ms": 2653.4,
         "detail": "hit=庆余年 第二季 seg=200"
       },
       {
         "key": "huya",
         "name": "虎牙影视 (直连)",
-        "latency_ms": 2193.0,
+        "latency_ms": 2627.0,
         "detail": "hit=庆余年 第二季 seg=200"
       },
       {
         "key": "jinying",
         "name": "金鹰影视 (直连)",
-        "latency_ms": 2684.8,
+        "latency_ms": 2056.3,
         "detail": "hit=庆余年 第二季 seg=200"
       },
       {
         "key": "haohua",
         "name": "豪华影视 (直连)",
-        "latency_ms": 2734.1,
+        "latency_ms": 2506.7,
         "detail": "hit=庆余年 第二季 seg=200"
       },
       {
         "key": "baidu",
         "name": "百度云资源 (直连)",
-        "latency_ms": 3726.1,
+        "latency_ms": 3276.5,
         "detail": "hit=庆余年第一季特别版 seg=200"
       }
     ],
     "failed_cms": [],
     "ad_rules_count": 18,
     "blocked_ad_domains_count": 118,
-    "spider_jar_md5": "aa4bef14eaa44d7877930a9be347ccd1",
+    "spider_jar_md5": "8deffa678a240a19633bc959339da188",
     "spider_jar_state": "refreshed",
     "spider_jar_detail": "valid pure-Java dex (132 spider classes)",
     "skipped_missing_dex_classes": [],
@@ -89,22 +89,22 @@
         "mirror": "https://githubproxy.cc/",
         "ok": true,
         "status": 200,
-        "bytes": 269666,
-        "latency_ms": 1613.1
+        "bytes": 268517,
+        "latency_ms": 1732.7
       },
       {
         "mirror": "https://gh-proxy.org/",
         "ok": true,
         "status": 200,
-        "bytes": 270336,
-        "latency_ms": 1266.8
+        "bytes": 274423,
+        "latency_ms": 1428.7
       },
       {
         "mirror": "https://cdn.gh-proxy.com/",
         "ok": true,
         "status": 200,
-        "bytes": 276873,
-        "latency_ms": 1822.9
+        "bytes": 276979,
+        "latency_ms": 1899.6
       }
     ],
     "publish_note": "published 23 vod sites"
@@ -112,15 +112,15 @@
   "live": {
     "mom_channels": 25,
     "mom_target": 25,
-    "pro_streams": 802,
+    "pro_streams": 818,
     "epg_state": "refreshed",
     "upstream_counts": {
-      "ccsh-live": 4856,
-      "best-fan-cctv": 153,
-      "zbds-iptv4": 278,
+      "ccsh-live": 4892,
+      "best-fan-cctv": 184,
+      "zbds-iptv4": 259,
       "fanmingming-ipv6": 82,
       "fanmingming-itv": 189
     },
-    "publish_note": "published 25 mom channels, 802 pro streams"
+    "publish_note": "published 25 mom channels, 818 pro streams"
   }
 }
