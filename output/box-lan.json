@@ -1,5 +1,5 @@
 {
-  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;8deffa678a240a19633bc959339da188",
+  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;d2adf78c0b09170e3edb0c8dfc897ec6",
   "sites": [
     {
       "key": "苹果",
@@ -40,10 +40,10 @@
       "filterable": 1
     },
     {
-      "key": "haohua",
-      "name": "豪华影视 (直连)",
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
       "type": 0,
-      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -58,10 +58,10 @@
       "filterable": 1
     },
     {
-      "key": "guangsu",
-      "name": "光速影视 (直连)",
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
       "type": 0,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
