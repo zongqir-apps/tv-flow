@@ -1,5 +1,5 @@
 {
-  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;d2adf78c0b09170e3edb0c8dfc897ec6",
+  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;bdad398303a38c5ae0715baf490fa484",
   "sites": [
     {
       "key": "苹果",
@@ -31,24 +31,6 @@
       "filterable": 1
     },
     {
-      "key": "jinying",
-      "name": "金鹰影视 (直连)",
-      "type": 0,
-      "api": "https://jyzyapi.com/provide/vod/at/xml/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
-      "key": "guangsu",
-      "name": "光速影视 (直连)",
-      "type": 0,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
       "key": "huya",
       "name": "虎牙影视 (直连)",
       "type": 0,
@@ -58,10 +40,28 @@
       "filterable": 1
     },
     {
+      "key": "jinying",
+      "name": "金鹰影视 (直连)",
+      "type": 0,
+      "api": "https://jyzyapi.com/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
       "key": "haohua",
       "name": "豪华影视 (直连)",
       "type": 0,
       "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
+      "type": 0,
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -86,15 +86,6 @@
       "ext": {
         "url": "http://v.rbotv.cn"
       }
-    },
-    {
-      "key": "一起影视",
-      "name": "一起 • APP",
-      "type": 3,
-      "api": "csp_AppYQK",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 0
     },
     {
       "key": "咕噜",
