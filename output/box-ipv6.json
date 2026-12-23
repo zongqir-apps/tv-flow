@@ -1,5 +1,5 @@
 {
-  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;a986f2d3fd4eab9180ec2bb66c9c9d8c",
+  "spider": "https://fn.zongqir.com:20143/tv/spider.jar;md5;f30709a53c0cddd1504477a50e6b7db2",
   "sites": [
     {
       "key": "苹果",
@@ -49,19 +49,19 @@
       "filterable": 1
     },
     {
-      "key": "huya",
-      "name": "虎牙影视 (直连)",
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
       "type": 0,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "haohua",
-      "name": "豪华影视 (直连)",
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
       "type": 0,
-      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -202,21 +202,6 @@
       }
     },
     {
-      "key": "蓝鹰",
-      "name": "蓝鹰 • APP",
-      "type": 3,
-      "api": "csp_AppQi",
-      "searchable": 1,
-      "changeable": 1,
-      "ext": {
-        "url": "http://103.217.190.91:5566",
-        "dataKey": "hagYExMdMkeWfemK",
-        "dataIv": "hagYExMdMkeWfemK",
-        "init": "initV122",
-        "ua": "okhttp/3.10.0"
-      }
-    },
-    {
       "key": "茉莉Get",
       "name": "茉莉 • APP",
       "type": 3,
@@ -241,12 +226,6 @@
       "name": "吉里 • 动漫",
       "type": 3,
       "api": "csp_AnimeGiri"
-    },
-    {
-      "key": "花子动漫",
-      "name": "花子 • 动漫",
-      "type": 3,
-      "api": "csp_AnimeHuazi"
     },
     {
       "key": "douban",
