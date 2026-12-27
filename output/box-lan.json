@@ -1,5 +1,5 @@
 {
-  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;e0f7a48eceb1ae8362355dcee6f226a5",
+  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;ac635ea1564b1ca2d5ab6b65b0c4c3b9",
   "sites": [
     {
       "key": "苹果",
@@ -49,19 +49,19 @@
       "filterable": 1
     },
     {
-      "key": "huya",
-      "name": "虎牙影视 (直连)",
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
       "type": 0,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "guangsu",
-      "name": "光速影视 (直连)",
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
       "type": 0,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1

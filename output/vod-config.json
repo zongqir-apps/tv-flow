@@ -1,5 +1,5 @@
 {
-  "spider": "https://gh-proxy.org/https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar;md5;e0f7a48eceb1ae8362355dcee6f226a5",
+  "spider": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar;md5;ac635ea1564b1ca2d5ab6b65b0c4c3b9",
   "sites": [
     {
       "key": "苹果",
@@ -49,19 +49,19 @@
       "filterable": 1
     },
     {
-      "key": "huya",
-      "name": "虎牙影视 (直连)",
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
       "type": 0,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
     },
     {
-      "key": "guangsu",
-      "name": "光速影视 (直连)",
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
       "type": 0,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -251,17 +251,17 @@
     {
       "name": "长辈精选 (央卫高清)",
       "type": 0,
-      "url": "https://gh-proxy.org/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/mom-live.m3u",
+      "url": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/mom-live.m3u",
       "playerType": 1,
-      "epg": "https://gh-proxy.org/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "epg": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     },
     {
       "name": "资深全量 (多路备用)",
       "type": 0,
-      "url": "https://gh-proxy.org/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/pro-live.m3u",
+      "url": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/pro-live.m3u",
       "playerType": 1,
-      "epg": "https://gh-proxy.org/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "epg": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     }
   ],
