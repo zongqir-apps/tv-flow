@@ -1,5 +1,5 @@
 {
-  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;ac635ea1564b1ca2d5ab6b65b0c4c3b9",
+  "spider": "http://192.168.0.116:20180/tv/spider.jar;md5;551f688cb0134219eb6bb5a56ee18d5c",
   "sites": [
     {
       "key": "苹果",
@@ -35,6 +35,33 @@
       "name": "金鹰影视 (直连)",
       "type": 0,
       "api": "https://jyzyapi.com/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "guangsu",
+      "name": "光速影视 (直连)",
+      "type": 0,
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "huya",
+      "name": "虎牙影视 (直连)",
+      "type": 0,
+      "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
+      "type": 0,
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -166,6 +193,21 @@
       }
     },
     {
+      "key": "蓝鸟",
+      "name": "蓝鸟 • APP",
+      "type": 3,
+      "api": "csp_AppQi",
+      "searchable": 1,
+      "changeable": 1,
+      "ext": {
+        "site": "https://lanyingjisu.oss-cn-wuhan-lr.aliyuncs.com/lyjszx.txt",
+        "dataKey": "oW5UxZ5kWVr1DI69",
+        "dataIv": "oW5UxZ5kWVr1DI69",
+        "init": "initV122",
+        "ua": "okhttp/3.10.0"
+      }
+    },
+    {
       "key": "星缘",
       "name": "星梦 • APP",
       "type": 3,
@@ -196,19 +238,25 @@
       "key": "稀饭动漫",
       "name": "稀饭 • 动漫",
       "type": 3,
-      "api": "csp_AnimeXifan"
+      "api": "csp_AnimeXifan",
+      "searchable": 1,
+      "quickSearch": 1
     },
     {
       "key": "吉里动漫",
       "name": "吉里 • 动漫",
       "type": 3,
-      "api": "csp_AnimeGiri"
+      "api": "csp_AnimeGiri",
+      "searchable": 1,
+      "quickSearch": 1
     },
     {
       "key": "花子动漫",
       "name": "花子 • 动漫",
       "type": 3,
-      "api": "csp_AnimeHuazi"
+      "api": "csp_AnimeHuazi",
+      "searchable": 1,
+      "quickSearch": 1
     },
     {
       "key": "douban",
