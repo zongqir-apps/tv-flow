@@ -1,5 +1,5 @@
 {
-  "spider": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar;md5;551f688cb0134219eb6bb5a56ee18d5c",
+  "spider": "https://gh-proxy.org/https://raw.githubusercontent.com/qist/tvbox/master/jar/spider.jar;md5;551f688cb0134219eb6bb5a56ee18d5c",
   "sites": [
     {
       "key": "苹果",
@@ -40,6 +40,15 @@
       "filterable": 1
     },
     {
+      "key": "haohua",
+      "name": "豪华影视 (直连)",
+      "type": 0,
+      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    },
+    {
       "key": "jinying",
       "name": "金鹰影视 (直连)",
       "type": 0,
@@ -53,15 +62,6 @@
       "name": "虎牙影视 (直连)",
       "type": 0,
       "api": "https://www.huyaapi.com/api.php/provide/vod/at/xml/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filterable": 1
-    },
-    {
-      "key": "haohua",
-      "name": "豪华影视 (直连)",
-      "type": 0,
-      "api": "https://hhzyapi.com/api.php/provide/vod/at/xml/",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1
@@ -193,21 +193,6 @@
       }
     },
     {
-      "key": "蓝鸟",
-      "name": "蓝鸟 • APP",
-      "type": 3,
-      "api": "csp_AppQi",
-      "searchable": 1,
-      "changeable": 1,
-      "ext": {
-        "site": "https://lanyingjisu.oss-cn-wuhan-lr.aliyuncs.com/lyjszx.txt",
-        "dataKey": "oW5UxZ5kWVr1DI69",
-        "dataIv": "oW5UxZ5kWVr1DI69",
-        "init": "initV122",
-        "ua": "okhttp/3.10.0"
-      }
-    },
-    {
       "key": "星缘",
       "name": "星梦 • APP",
       "type": 3,
@@ -272,17 +257,17 @@
     {
       "name": "长辈精选 (央卫高清)",
       "type": 0,
-      "url": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/mom-live.m3u",
+      "url": "https://gh-proxy.org/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/mom-live.m3u",
       "playerType": 1,
-      "epg": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "epg": "https://gh-proxy.org/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     },
     {
       "name": "资深全量 (多路备用)",
       "type": 0,
-      "url": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/pro-live.m3u",
+      "url": "https://gh-proxy.org/https://raw.githubusercontent.com/zongqir-apps/tv-flow/main/output/pro-live.m3u",
       "playerType": 1,
-      "epg": "https://cdn.gh-proxy.com/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
+      "epg": "https://gh-proxy.org/https://raw.githubusercontent.com/fanmingming/live/main/e.xml",
       "logo": "https://www.xn--rgv465a.top/tvlogo/{name}.png"
     }
   ],
